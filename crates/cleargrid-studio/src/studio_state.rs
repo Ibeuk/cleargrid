@@ -4257,10 +4257,26 @@ impl StudioState {
 
     #[cfg(not(test))]
     fn config_dir() -> Option<std::path::PathBuf> {
-        let base = std::env::var_os("APPDATA")
-            .or_else(|| std::env::var_os("HOME"))
-            .map(std::path::PathBuf::from)?;
-        Some(base.join("ClearGrid"))
+        #[cfg(target_os = "windows")]
+        {
+            let base = std::env::var_os("APPDATA")
+                .or_else(|| std::env::var_os("HOME"))
+                .map(std::path::PathBuf::from)?;
+            return Some(base.join("ClearGrid"));
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+            return Some(home.join("Library").join("Application Support").join("ClearGrid"));
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        {
+            if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+                return Some(std::path::PathBuf::from(xdg).join("ClearGrid"));
+            }
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from)?;
+            Some(home.join(".config").join("ClearGrid"))
+        }
     }
 
     #[cfg(not(test))]
