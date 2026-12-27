@@ -204,6 +204,16 @@ mod tests {
         let xray = st.build_xray_report();
         assert_eq!(xray.target, "Sales!C4");
         assert!(!xray.steps.is_empty());
+        assert!(
+            xray.steps.iter().all(|s| !s.is_error && s.result != "#VALUE!"),
+            "unexpected error step in X-Ray for Sales!C4 (=SUM(C2:C3)): {:?}",
+            xray.steps
+        );
+        assert!(
+            xray.steps.iter().any(|s| s.result == "230"),
+            "expected evaluated SUM(C2:C3)=230 step in X-Ray: {:?}",
+            xray.steps
+        );
         assert!(!xray.findings.is_empty());
         assert!(!xray.heatmap.is_empty());
 
