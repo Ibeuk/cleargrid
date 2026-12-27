@@ -295,7 +295,17 @@ html.dark .risk-pill { color: #FCD34D; border-color: rgba(245, 158, 11, 0.35); }
 
 /* 5. Main Workspace */
 .workspace { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
+.grid-shell { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; overflow: hidden; }
 .grid-container { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: auto; background: var(--grid-bg); }
+.grid-shell.rulers-on > .grid-container { margin-top: 18px; margin-left: 30px; }
+.ruler-corner { position: absolute; top: 0; left: 0; width: 30px; height: 18px; z-index: 35; background: var(--header-bg); border-right: 1px solid var(--grid-line); border-bottom: 1px solid var(--grid-line); box-sizing: border-box; }
+.ruler-top { position: absolute; top: 0; left: 30px; right: 0; height: 18px; overflow: hidden; z-index: 34; background: var(--header-bg); border-bottom: 1px solid var(--grid-line); box-sizing: border-box; }
+.ruler-left { position: absolute; top: 18px; left: 0; bottom: 0; width: 30px; overflow: hidden; z-index: 34; background: var(--header-bg); border-right: 1px solid var(--grid-line); box-sizing: border-box; }
+.ruler-inner { position: absolute; top: 0; left: 0; will-change: transform; }
+.ruler-top .ruler-inner { height: 100%; }
+.ruler-left .ruler-inner { width: 100%; }
+.ruler-col-tick { position: absolute; top: 0; height: 17px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; font-size: 9px; color: var(--header-text); border-right: 1px solid var(--grid-line); }
+.ruler-row-tick { position: absolute; left: 0; width: 30px; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; overflow: hidden; white-space: nowrap; font-size: 9px; color: var(--header-text); border-bottom: 1px solid var(--grid-line); }
 .grid-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; background: var(--grid-bg); }
 .grid-table.no-gridlines td.cell { border-color: transparent; }
 
@@ -767,3 +777,35 @@ html.high-contrast td.cell.active-cell { outline: 3px solid #000000 !important; 
 html.dark.high-contrast td.cell.active-cell { outline: 3px solid #FDE047 !important; }
 html.reduced-motion * { transition: none !important; animation: none !important; }
 html.a11y-hints button:focus-visible, html.a11y-hints input:focus-visible, html.a11y-hints select:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* Single clean focus contour for editable fields (no double blue + green rings) */
+html.a11y-hints .name-box:focus-visible,
+html.a11y-hints .formula-input:focus-visible,
+html.a11y-hints .field-input:focus-visible,
+html.a11y-hints .rib-select:focus-visible,
+html.a11y-hints .chart-title-inp:focus-visible,
+html.a11y-hints .chart-title-ed:focus-visible,
+html.a11y-hints .chart-type-sel:focus-visible,
+html.a11y-hints .inline-editor:focus-visible,
+html.a11y-hints .inline-editor:focus {
+  outline: none !important;
+}
+.name-box:focus-visible, .formula-input:focus-visible, .field-input:focus-visible,
+.rib-select:focus-visible, .chart-title-inp:focus-visible, .chart-type-sel:focus-visible {
+  outline: none !important;
+  border-color: var(--accent);
+}
+.chart-title-inp:focus, .chart-type-sel:focus, .chart-title-ed:focus {
+  outline: none !important;
+  border-color: #16794F;
+}
+.inline-editor,
+.inline-editor:focus,
+.inline-editor:focus-visible {
+  outline: none !important;
+  box-shadow: none;
+  border: 2px solid #16794F;
+}
+td.cell.active-cell:has(.inline-editor) {
+  outline: none;
+}

@@ -1070,14 +1070,17 @@
     return { cStart, cEnd, leftSpacerW, rightSpacerW, frozenEndX };
   }
 
-  function buildGridColgroupHtml(showHeadings, freezeCols, colWArr, cStart, cEnd, leftSpacerW, rightSpacerW) {
+  function buildGridColgroupHtml(showHeadings, freezeCols, colWArr, cStart, cEnd, leftSpacerW, rightSpacerW, hiddenCols) {
+    const hc = hiddenCols || new Set();
     let html = showHeadings ? `<col style="width:38px">` : "";
     for (let c = 0; c < freezeCols; c++) {
+      if (hc.has(c)) continue;
       const w = colWArr[c];
       html += `<col style="width:${w}px;min-width:${w}px">`;
     }
     if (leftSpacerW > 0) html += `<col style="width:${leftSpacerW}px;min-width:${leftSpacerW}px">`;
     for (let c = cStart; c <= cEnd; c++) {
+      if (hc.has(c)) continue;
       const w = colWArr[c];
       html += `<col style="width:${w}px;min-width:${w}px">`;
     }
@@ -1085,8 +1088,9 @@
     return html;
   }
 
-  function buildGridTheadHtml(s, freezeCols, colWArr, cStart, cEnd, leftSpacerW, rightSpacerW) {
+  function buildGridTheadHtml(s, freezeCols, colWArr, cStart, cEnd, leftSpacerW, rightSpacerW, hiddenCols) {
     if (!s.settings.showHeadings) return "";
+    const hc = hiddenCols || new Set();
     let thead = `<tr><th class="grid-corner"></th>`;
     let leftAcc = 38;
     const renderColHdr = (c, frozen) => {
@@ -1098,12 +1102,18 @@
       leftAcc += w;
       return `<th class="col-hdr ${isAct ? "active" : ""}" data-col-hdr="${c}" ${st}>${colLetters(c)}<span class="col-resize" data-resize-col="${c}" title="${esc(t("resize_col_tip"))}"></span></th>`;
     };
-    for (let c = 0; c < freezeCols; c++) thead += renderColHdr(c, true);
+    for (let c = 0; c < freezeCols; c++) {
+      if (hc.has(c)) continue;
+      thead += renderColHdr(c, true);
+    }
     if (leftSpacerW > 0) {
       thead += `<th class="col-hdr col-spacer" aria-hidden="true" style="width:${leftSpacerW}px;min-width:${leftSpacerW}px;padding:0;border:none;background:transparent"></th>`;
       leftAcc += leftSpacerW;
     }
-    for (let c = cStart; c <= cEnd; c++) thead += renderColHdr(c, false);
+    for (let c = cStart; c <= cEnd; c++) {
+      if (hc.has(c)) continue;
+      thead += renderColHdr(c, false);
+    }
     if (rightSpacerW > 0) {
       thead += `<th class="col-hdr col-spacer" aria-hidden="true" style="width:${rightSpacerW}px;min-width:${rightSpacerW}px;padding:0;border:none;background:transparent"></th>`;
     }
@@ -1111,10 +1121,37 @@
     return thead;
   }
 
-  function buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cStart, cEnd, freezeCols, colWArr, leftSpacerW, rightSpacerW, scale, rowMetrics, hlRanges) {
+  function buildRulerTicksHtml(s, hiddenRows, hiddenCols, numCols, colWArr, colLeft, freezeCols, cStart, cEnd, rowMetrics, rStart, rEnd) {
+    const headW = s.settings.showHeadings ? 38 : 0;
+    const seen = new Set();
+    const topParts = [];
+    const addCol = (c) => {
+      if (c < 0 || c >= numCols || seen.has(c) || hiddenCols.has(c)) return;
+      seen.add(c);
+      const w = colWArr[c];
+      if (w <= 0) return;
+      topParts.push(`<span class="ruler-col-tick" style="left:${headW + colLeft[c]}px;width:${w}px" title="${colLetters(c)} · ${w}px">${colLetters(c)}</span>`);
+    };
+    for (let c = 0; c < freezeCols; c++) addCol(c);
+    for (let c = cStart; c <= cEnd; c++) addCol(c);
+    const leftParts = [];
+    for (let r = rStart; r <= rEnd; r++) {
+      if (hiddenRows.has(r)) continue;
+      const h = rowMetrics.heightOf(r);
+      if (h <= 0) continue;
+      leftParts.push(`<span class="ruler-row-tick" style="top:${22 + rowMetrics.topOf(r)}px;height:${h}px" title="${r + 1} · ${h}px">${r + 1}</span>`);
+    }
+    return { top: topParts.join(""), left: leftParts.join("") };
+  }
+
+  function buildGridRowsHtml(s, map, hiddenRows, hiddenCols, numRows, numCols, rStart, rEnd, cStart, cEnd, freezeCols, colWArr, leftSpacerW, rightSpacerW, scale, rowMetrics, hlRanges) {
+    const hc = hiddenCols || new Set();
     const topSpacerH = rowMetrics ? rowMetrics.topOf(rStart) : 0;
     const botSpacerH = rowMetrics ? Math.max(0, rowMetrics.totalH - rowMetrics.topOf(rEnd + 1)) : 0;
-    const visColCount = (s.settings.showHeadings ? 1 : 0) + freezeCols + (leftSpacerW > 0 ? 1 : 0) + Math.max(0, cEnd - cStart + 1) + (rightSpacerW > 0 ? 1 : 0);
+    let visColCount = (s.settings.showHeadings ? 1 : 0) + (leftSpacerW > 0 ? 1 : 0) + (rightSpacerW > 0 ? 1 : 0);
+    for (let c = 0; c < freezeCols; c++) if (!hc.has(c)) visColCount++;
+    for (let c = cStart; c <= cEnd; c++) if (!hc.has(c)) visColCount++;
+    visColCount = Math.max(1, visColCount);
     let tbody = "";
     if (topSpacerH > 0) {
       tbody += `<tr style="height:${topSpacerH}px" aria-hidden="true"><td colspan="${visColCount}" style="padding:0;border:none;background:transparent"></td></tr>`;
@@ -1240,6 +1277,7 @@
       }
       let fLeft = s.settings.showHeadings ? 38 : 0;
       for (let c = 0; c < freezeCols; c++) {
+        if (hc.has(c)) continue;
         tbody += renderCellTd(r, c, fLeft);
         fLeft += colWArr[c];
       }
@@ -1247,6 +1285,7 @@
         tbody += `<td aria-hidden="true" style="padding:0;border:none;background:transparent"></td>`;
       }
       for (let c = cStart; c <= cEnd; c++) {
+        if (hc.has(c)) continue;
         tbody += renderCellTd(r, c, null);
       }
       if (rightSpacerW > 0) {
@@ -1264,6 +1303,7 @@
     const s = state.snap;
     const map = cellMap();
     const hiddenRows = new Set(s.hiddenRows || []);
+    const hiddenCols = new Set(s.hiddenCols || []);
     const scale = (s.zoom || 100) / 100;
     const overscanRows = 6;
     const overscanCols = 3;
@@ -1290,7 +1330,7 @@
     const colLeft = new Array(numCols);
     let xAcc = 0;
     for (let c = 0; c < numCols; c++) {
-      const w = Math.round((s.colWidths[c] || 92) * scale);
+      const w = hiddenCols.has(c) ? 0 : Math.round((s.colWidths[c] || 92) * scale);
       colWArr[c] = w;
       colLeft[c] = xAcc;
       xAcc += w;
@@ -1304,12 +1344,17 @@
     state.lastREnd = rEnd;
     state.lastCStart = cw.cStart;
     state.lastCEnd = cw.cEnd;
-    state.virtualMeta = { numRows, numCols, rowH: rowMetrics.baseH, rowMetrics, overscanRows, overscanCols, freezeCols, colWArr, colLeft, scale };
+    state.virtualMeta = { numRows, numCols, rowH: rowMetrics.baseH, rowMetrics, overscanRows, overscanCols, freezeCols, hiddenCols, colWArr, colLeft, scale };
 
-    const colgroup = buildGridColgroupHtml(s.settings.showHeadings, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
-    const thead = buildGridTheadHtml(s, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
+    const colgroup = buildGridColgroupHtml(s.settings.showHeadings, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW, hiddenCols);
+    const thead = buildGridTheadHtml(s, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW, hiddenCols);
     const hlRanges = extractFormulaRefRanges(activeFormulaHighlightText());
-    const tbody = buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cw.cStart, cw.cEnd, freezeCols, colWArr, cw.leftSpacerW, cw.rightSpacerW, scale, rowMetrics, hlRanges);
+    const tbody = buildGridRowsHtml(s, map, hiddenRows, hiddenCols, numRows, numCols, rStart, rEnd, cw.cStart, cw.cEnd, freezeCols, colWArr, cw.leftSpacerW, cw.rightSpacerW, scale, rowMetrics, hlRanges);
+    const rulerTicks = buildRulerTicksHtml(s, hiddenRows, hiddenCols, numCols, colWArr, colLeft, freezeCols, cw.cStart, cw.cEnd, rowMetrics, rStart, rEnd);
+    const showRuler = !!s.settings.showRuler;
+    const rulerHtml = showRuler ? `<div class="ruler-corner" aria-hidden="true"></div>
+      <div class="ruler-top" id="ruler-top"><div class="ruler-inner" id="ruler-top-inner" style="width:${totalTableW}px;transform:translateX(-${scrollLeft}px)">${rulerTicks.top}</div></div>
+      <div class="ruler-left" id="ruler-left"><div class="ruler-inner" id="ruler-left-inner" style="height:${22 + rowMetrics.totalH}px;transform:translateY(-${scrollTop}px)">${rulerTicks.left}</div></div>` : "";
 
     const dark = document.documentElement.classList.contains("dark");
     const CHART_TYPES = [
@@ -1340,11 +1385,14 @@
     }).join("");
     const drawActive = state.tab === "Draw" && (s.drawTool === "pen" || s.drawTool === "highlighter");
 
-    return `<div class="grid-container" id="grid-scroll">
-      <table class="grid-table ${s.settings.showGridlines ? "" : "no-gridlines"}" style="width:${totalTableW}px;min-width:${totalTableW}px"><colgroup id="grid-colgroup">${colgroup}</colgroup><thead id="grid-thead">${thead}</thead><tbody id="grid-tbody">${tbody}</tbody></table>
-      <svg class="trace-overlay" id="trace-overlay"></svg>
-      ${charts}
-      <svg class="draw-overlay ${drawActive ? "active" : ""}" id="draw-overlay">${strokes}</svg>
+    return `<div class="grid-shell ${showRuler ? "rulers-on" : ""}">
+      ${rulerHtml}
+      <div class="grid-container" id="grid-scroll">
+        <table class="grid-table ${s.settings.showGridlines ? "" : "no-gridlines"}" style="width:${totalTableW}px;min-width:${totalTableW}px"><colgroup id="grid-colgroup">${colgroup}</colgroup><thead id="grid-thead">${thead}</thead><tbody id="grid-tbody">${tbody}</tbody></table>
+        <svg class="trace-overlay" id="trace-overlay"></svg>
+        ${charts}
+        <svg class="draw-overlay ${drawActive ? "active" : ""}" id="draw-overlay">${strokes}</svg>
+      </div>
     </div>`;
   }
 
@@ -1362,7 +1410,10 @@
           <div class="modal-tabs">${tabs.map(([id, lbl]) => `<button class="modal-tab ${state.fmtTab === id ? "active" : ""}" data-fmt-tab="${id}">${esc(lbl)}</button>`).join("")}</div>
           ${state.fmtTab === "Number" ? `
             <div style="display:grid;grid-template-columns:150px 1fr;gap:14px">
-              <div style="border:1px solid var(--ribbon-border);border-radius:6px;padding:4px">${cats.map((c) => `<button class="list-row-btn ${state.fmtCat === c ? "active" : ""}" data-fmt-cat="${c}">${esc(t(`fmt_${c.toLowerCase()}`))}</button>`).join("")}</div>
+              <div style="border:1px solid var(--ribbon-border);border-radius:6px;padding:4px">${cats.map((c) => {
+                const fmtKey = c === "Percentage" ? "fmt_percent" : `fmt_${c.toLowerCase()}`;
+                return `<button class="list-row-btn ${state.fmtCat === c ? "active" : ""}" data-fmt-cat="${c}">${esc(t(fmtKey))}</button>`;
+              }).join("")}</div>
               <div>
                 <div class="sample-box"><div><div style="font-size:10px;color:var(--text-muted)">${esc(t("mod_sample_prev"))}</div><div class="sample-pos">${esc(s.activeDisplay || "$230.00")}</div></div><div style="text-align:right"><div style="font-size:10px;color:var(--text-muted)">${esc(t("mod_neg_val"))}</div><div class="sample-neg">-230</div></div></div>
                 <label style="font-size:11px;font-weight:600">${esc(t("mod_type"))}<input class="field-input" id="fmt-custom" value="${esc(state.fmtCustom)}" style="margin-top:4px;font-family:var(--font-mono)"></label>
@@ -1384,7 +1435,7 @@
               <label>${esc(t("mod_valign"))}<select class="field-input" id="fmt-valign">${["top", "middle", "bottom"].map((a) => `<option ${ac.vAlign === a ? "selected" : ""}>${a}</option>`).join("")}</select></label>
               <label><input type="checkbox" id="fmt-wrap" ${ac.wrap ? "checked" : ""}> ${esc(t("wrap_text"))}</label>
             </div>` : state.fmtTab === "Border" ? `
-            <div class="chip-row">${[["all", "All"], ["outside", "Outside"], ["thick_box", "Thick Box"], ["inside", "Inside"], ["top", "Top"], ["bottom", "Bottom"], ["left", "Left"], ["right", "Right"], ["top_bottom", "Top & Dbl Bot"], ["none", "None"]].map(([b, lbl]) => `<button class="chip ${(ac.border || "none") === b ? "active" : ""}" data-cmd="home.border" data-arg-style="${b}">${lbl}</button>`).join("")}</div>` : state.fmtTab === "Fill" ? `
+            <div class="chip-row">${[["all", t("border_all")], ["outside", t("border_outside")], ["thick_box", t("border_thick_box")], ["inside", t("border_inside")], ["top", t("border_top")], ["bottom", t("border_bottom")], ["left", t("border_left")], ["right", t("border_right")], ["top_bottom", t("border_top_bottom")], ["none", t("border_none")]].map(([b, lbl]) => `<button class="chip ${(ac.border || "none") === b ? "active" : ""}" data-cmd="home.border" data-arg-style="${b}">${esc(lbl)}</button>`).join("")}</div>` : state.fmtTab === "Fill" ? `
             <div class="swatch-grid" style="grid-template-columns:repeat(8,1fr)">${SWATCHES.map((c) => `<button class="swatch" style="background:${c};width:100%;height:28px" data-cmd="home.bg_color" data-arg-color="${c}"></button>`).join("")}</div>` : `
             <div><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" ${s.protected ? "checked" : ""} data-toggle-cmd="review.protect_toggle"> ${esc(t("mod_protect_lbl", { s: s.activeSheet }))}</label></div>`}
         </div>
@@ -1477,7 +1528,7 @@
           <button class="list-row-btn" data-cmd="home.cond_fmt_add" data-arg-preset="data_bar_green" data-close-modal="1"><span>${esc(t("cf_green"))}</span><span class="badge-pill green">${esc(t("cf_range"))}</span></button>
           <button class="list-row-btn" data-cmd="home.cond_fmt_add" data-arg-preset="icon_set_arrows" data-close-modal="1"><span>${esc(t("cf_arrows"))}</span><span class="badge-pill amber">${esc(t("cf_3tier"))}</span></button>
           <button class="list-row-btn" data-cmd="home.cond_fmt_add" data-arg-preset="negative_red" data-close-modal="1"><span>${esc(t("cf_neg"))}</span><span class="badge-pill red">&lt; 0</span></button>
-          <button class="list-row-btn" data-cmd="home.cond_fmt_add" data-arg-preset="greater_than" data-close-modal="1"><span>${esc(t("cf_gt"))}</span><span class="badge-pill green">&gt; 100</span></button>
+          <button class="list-row-btn" data-cmd="home.cond_fmt_add" data-arg-preset="greater_than" data-close-modal="1"><span>${esc(t("cf_gt"))}</span></button>
           <div class="ctx-sep"></div>
           <button class="btn-danger-outline" data-cmd="home.cond_fmt_clear" data-close-modal="1">${esc(t("cf_clear"))}</button>
         </div>
@@ -1525,6 +1576,17 @@
       </div></div>`;
     }
 
+    if (state.modal === "textcols") {
+      const delims = [["tab", t("tc_delim_tab")], ["comma", t("tc_delim_comma")], ["semicolon", t("tc_delim_semicolon")], ["space", t("tc_delim_space")]];
+      return `<div class="modal-backdrop" data-close-modal="1"><div class="modal-card" style="width:380px">
+        <div class="modal-head"><span>${ic("table")} ${esc(t("mod_textcols_title"))} <span class="badge-pill gray" style="margin-left:6px">${esc(s.selRange)}</span></span><button class="qat-btn" data-close-modal="1">${ic("x")}</button></div>
+        <div class="modal-body">
+          <label style="font-size:11px;font-weight:600">${esc(t("mod_textcols_delim"))}<select class="field-input" id="textcols-delim" style="margin-top:4px">${delims.map(([v, l]) => `<option value="${v}" ${v === "comma" ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+        </div>
+        <div class="modal-foot"><button class="btn-secondary" data-close-modal="1">${esc(t("opt_cancel"))}</button><button class="btn-primary" id="btn-apply-textcols">${esc(t("opt_ok"))}</button></div>
+      </div></div>`;
+    }
+
     if (state.modal === "help") {
       return `<div class="modal-backdrop" data-close-modal="1"><div class="modal-card" style="width:460px">
         <div class="modal-head"><span>${esc(t("mod_help_title"))}</span><button class="qat-btn" data-close-modal="1">${ic("x")}</button></div>
@@ -1548,7 +1610,29 @@
 
   function renderContextMenu() {
     if (!state.ctxMenu) return "";
-    const { x, y } = state.ctxMenu;
+    const { x, y, kind, index } = state.ctxMenu;
+    const left = Math.max(0, Math.min(x, window.innerWidth - 240));
+    const top = Math.max(0, Math.min(y, window.innerHeight - 360));
+    if (kind === "row") {
+      return `<div class="ctx-wrap" style="left:${left}px;top:${top}px">
+        <div class="ctx-menu">
+          <button class="ctx-item" data-cmd="home.insert_row" data-arg-row="${index}" data-close-ctx="1"><span>${esc(t("ctx_insert_row"))}</span></button>
+          <button class="ctx-item" data-cmd="home.delete_row" data-arg-row="${index}" data-close-ctx="1"><span>${esc(t("ctx_delete_row"))}</span></button>
+          <button class="ctx-item" data-cmd="home.hide_row" data-arg-row="${index}" data-close-ctx="1"><span>${esc(t("ctx_hide_row"))}</span></button>
+          <button class="ctx-item" data-ctx-row-height="${index}"><span>${esc(t("ctx_row_height"))}</span></button>
+        </div>
+      </div>`;
+    }
+    if (kind === "col") {
+      return `<div class="ctx-wrap" style="left:${left}px;top:${top}px">
+        <div class="ctx-menu">
+          <button class="ctx-item" data-cmd="home.insert_col" data-arg-col="${index}" data-close-ctx="1"><span>${esc(t("ctx_insert_col"))}</span></button>
+          <button class="ctx-item" data-cmd="home.delete_col" data-arg-col="${index}" data-close-ctx="1"><span>${esc(t("ctx_delete_col"))}</span></button>
+          <button class="ctx-item" data-cmd="home.hide_col" data-arg-col="${index}" data-close-ctx="1"><span>${esc(t("ctx_hide_col"))}</span></button>
+          <button class="ctx-item" data-ctx-col-width="${index}"><span>${esc(t("ctx_col_width"))}</span></button>
+        </div>
+      </div>`;
+    }
     const ac = activeCell() || {};
     const showMini = state.snap.settings.showMiniToolbar !== false;
     return `<div class="ctx-wrap" style="left:${Math.min(x, window.innerWidth - 240)}px;top:${Math.min(y, window.innerHeight - 360)}px">
@@ -1801,7 +1885,56 @@
     document.querySelectorAll("[data-opt-cat]").forEach((el) => el.onclick = () => { state.optionsCat = Number(el.dataset.optCat); render(); });
     document.querySelectorAll("[data-recent-tab]").forEach((el) => el.onclick = () => { state.recentTab = el.dataset.recentTab; render(); });
     document.querySelectorAll("[data-open-pr]").forEach((el) => el.onclick = () => { state.drawer = state.drawer === "pr" ? null : "pr"; render(); });
-    document.querySelectorAll("[data-open-xray]").forEach((el) => el.onclick = () => openXray(el.dataset.openXray));
+    document.querySelectorAll("[data-open-xray]").forEach((el) => {
+      el.onclick = async (e) => {
+        if (e) e.stopPropagation();
+        if (el.dataset.closeCtx) state.ctxMenu = null;
+        if (el.dataset.closeModal) state.modal = null;
+        if (el.dataset.closeColor) state.colorPop = null;
+        if (el.dataset.closeBorder) state.borderPop = null;
+        if (el.dataset.cmd) {
+          const payload = {};
+          for (const [k, v] of Object.entries(el.dataset)) {
+            if (k.startsWith("arg")) {
+              const pk = k.slice(3, 4).toLowerCase() + k.slice(4);
+              payload[pk] = /^\d+(\.\d+)?$/.test(v) ? Number(v) : v;
+            }
+          }
+          await runCmd(el.dataset.cmd, payload, {});
+          state.backstage = false;
+        } else {
+          state.backstage = false;
+        }
+        const tab = el.dataset.openXray === "heatmap" ? "heatmap" : "trace";
+        await openXray(tab);
+      };
+    });
+    document.querySelectorAll("[data-ctx-row-height]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const row = Number(el.dataset.ctxRowHeight);
+        const cur = (state.snap.rowHeights && state.snap.rowHeights[row]) || 20;
+        state.ctxMenu = null;
+        const raw = window.prompt(t("row_height_prompt"), String(cur));
+        if (raw == null) { render(); return; }
+        const h = Number(raw);
+        if (Number.isFinite(h) && h > 0) runCmd("home.set_row_height", { row, height: Math.round(h) });
+        else render();
+      };
+    });
+    document.querySelectorAll("[data-ctx-col-width]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const col = Number(el.dataset.ctxColWidth);
+        const cur = (state.snap.colWidths && state.snap.colWidths[col]) || 92;
+        state.ctxMenu = null;
+        const raw = window.prompt(t("col_width_prompt"), String(cur));
+        if (raw == null) { render(); return; }
+        const w = Number(raw);
+        if (Number.isFinite(w) && w > 0) runCmd("home.set_col_width", { col, width: Math.round(w) });
+        else render();
+      };
+    });
     document.querySelectorAll("[data-xray-tab]").forEach((el) => el.onclick = () => { state.xrayTab = el.dataset.xrayTab; render(); });
     document.querySelectorAll("[data-refresh-xray]").forEach((el) => el.onclick = () => openXray(state.xrayTab));
     document.querySelectorAll("[data-close-drawer]").forEach((el) => el.onclick = () => { state.drawer = null; render(); });
@@ -2141,6 +2274,13 @@
         }
       });
       tbodyEl.addEventListener("contextmenu", (e) => {
+        const rowHdr = e.target && e.target.closest ? e.target.closest("th.row-hdr[data-row-hdr]") : null;
+        if (rowHdr) {
+          e.preventDefault();
+          state.ctxMenu = { x: e.clientX, y: e.clientY, kind: "row", index: Number(rowHdr.dataset.rowHdr) };
+          render();
+          return;
+        }
         const hit = cellFromEvent(e);
         if (!hit) return;
         const { r, c } = hit;
@@ -2166,6 +2306,16 @@
       });
     }
     bindGridCellHandlers();
+    const theadElForCtx = q("grid-thead");
+    if (theadElForCtx) {
+      theadElForCtx.addEventListener("contextmenu", (e) => {
+        const colHdr = e.target && e.target.closest ? e.target.closest("th.col-hdr[data-col-hdr]") : null;
+        if (!colHdr) return;
+        e.preventDefault();
+        state.ctxMenu = { x: e.clientX, y: e.clientY, kind: "col", index: Number(colHdr.dataset.colHdr) };
+        render();
+      });
+    }
 
     const ed = q("inline-editor");
     if (ed) {
@@ -2388,6 +2538,12 @@
 
     // Comment / Link / Names / Goal Seek
     if (q("btn-save-comment")) q("btn-save-comment").onclick = () => { const t = q("comment-txt").value; state.modal = null; runCmd("review.comment_add", { text: t }); };
+    if (q("btn-apply-textcols")) q("btn-apply-textcols").onclick = () => {
+      const choice = q("textcols-delim") ? q("textcols-delim").value : "comma";
+      const delimiter = { tab: "\t", comma: ",", semicolon: ";", space: " " }[choice] || ",";
+      state.modal = null;
+      runCmd("data.text_to_columns", { delimiter }, {});
+    };
     if (q("btn-save-link")) q("btn-save-link").onclick = () => { const text = q("link-text").value, url = q("link-url").value; state.modal = null; runCmd("insert.link", { text, url }); };
     if (q("btn-add-name")) q("btn-add-name").onclick = () => runCmd("formulas.define_name", { name: q("nr-name").value, refersTo: q("nr-ref").value });
     if (q("btn-run-gs")) q("btn-run-gs").onclick = () => {
@@ -2404,6 +2560,27 @@
       const vf = state.snap.pivot.valueFields.filter((v) => v !== el.dataset.pvRemove);
       runCmd("data.pivot_config", { valueFields: vf });
     });
+    document.querySelectorAll("[data-pv-toggle]").forEach((el) => {
+      el.onchange = () => {
+        const pv = state.snap.pivot;
+        const field = el.dataset.pvToggle;
+        const checked = [...document.querySelectorAll("[data-pv-toggle]")].filter((x) => x.checked).map((x) => x.dataset.pvToggle);
+        let rowField = pv.rowField;
+        let valueFields = (pv.valueFields || []).filter((v) => v !== field);
+        if (el.checked) {
+          if (field !== rowField && !valueFields.includes(field)) valueFields.push(field);
+        } else if (field === rowField) {
+          const candidates = checked.filter((f) => f !== field);
+          if (candidates.length) {
+            rowField = candidates[0];
+            valueFields = valueFields.filter((v) => v !== rowField);
+          } else {
+            rowField = field;
+          }
+        }
+        runCmd("data.pivot_config", { rowField, valueFields, aggregation: pv.aggregation });
+      };
+    });
 
     // Scroll sync + live virtualized row windowing
     const gs = q("grid-scroll"), thumb = q("h-scroll-thumb");
@@ -2419,6 +2596,10 @@
         }
         state.gridScrollTop = gs.scrollTop;
         state.gridScrollLeft = gs.scrollLeft;
+        const rulerTopMove = document.getElementById("ruler-top-inner");
+        if (rulerTopMove) rulerTopMove.style.transform = `translateX(-${gs.scrollLeft}px)`;
+        const rulerLeftMove = document.getElementById("ruler-left-inner");
+        if (rulerLeftMove) rulerLeftMove.style.transform = `translateY(-${gs.scrollTop}px)`;
         if (!scrollRaf && state.virtualMeta && state.snap) {
           scrollRaf = requestAnimationFrame(() => {
             scrollRaf = 0;
@@ -2434,6 +2615,8 @@
             const rowMoved = Math.abs(newStart - state.lastRStart) >= 2 || Math.abs(newEnd - state.lastREnd) >= 2;
             const colMoved = cw.cStart !== state.lastCStart || cw.cEnd !== state.lastCEnd;
             const s = state.snap;
+            const hiddenRows = new Set(s.hiddenRows || []);
+            const hiddenCols = new Set(s.hiddenCols || []);
             if (rowMoved || colMoved) {
               state.lastRStart = newStart;
               state.lastREnd = newEnd;
@@ -2442,15 +2625,27 @@
               if (colMoved) {
                 const colgroupEl = document.getElementById("grid-colgroup");
                 const theadEl = document.getElementById("grid-thead");
-                if (colgroupEl) colgroupEl.innerHTML = buildGridColgroupHtml(s.settings.showHeadings, vm.freezeCols, vm.colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
-                if (theadEl) theadEl.innerHTML = buildGridTheadHtml(s, vm.freezeCols, vm.colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
+                if (colgroupEl) colgroupEl.innerHTML = buildGridColgroupHtml(s.settings.showHeadings, vm.freezeCols, vm.colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW, hiddenCols);
+                if (theadEl) theadEl.innerHTML = buildGridTheadHtml(s, vm.freezeCols, vm.colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW, hiddenCols);
               }
               const tbodyEl = document.getElementById("grid-tbody");
               if (tbodyEl) {
                 const map = cellMap();
-                const hiddenRows = new Set(s.hiddenRows || []);
                 const hlRanges = extractFormulaRefRanges(activeFormulaHighlightText());
-                tbodyEl.innerHTML = buildGridRowsHtml(s, map, hiddenRows, vm.numRows, vm.numCols, newStart, newEnd, cw.cStart, cw.cEnd, vm.freezeCols, vm.colWArr, cw.leftSpacerW, cw.rightSpacerW, vm.scale, vm.rowMetrics, hlRanges);
+                tbodyEl.innerHTML = buildGridRowsHtml(s, map, hiddenRows, hiddenCols, vm.numRows, vm.numCols, newStart, newEnd, cw.cStart, cw.cEnd, vm.freezeCols, vm.colWArr, cw.leftSpacerW, cw.rightSpacerW, vm.scale, vm.rowMetrics, hlRanges);
+              }
+              const rulerTopInner = document.getElementById("ruler-top-inner");
+              const rulerLeftInner = document.getElementById("ruler-left-inner");
+              if (rulerTopInner || rulerLeftInner) {
+                const ticks = buildRulerTicksHtml(s, hiddenRows, hiddenCols, vm.numCols, vm.colWArr, vm.colLeft, vm.freezeCols, cw.cStart, cw.cEnd, vm.rowMetrics, newStart, newEnd);
+                if (rulerTopInner) {
+                  rulerTopInner.innerHTML = ticks.top;
+                  rulerTopInner.style.transform = `translateX(-${gs.scrollLeft}px)`;
+                }
+                if (rulerLeftInner) {
+                  rulerLeftInner.innerHTML = ticks.left;
+                  rulerLeftInner.style.transform = `translateY(-${gs.scrollTop}px)`;
+                }
               }
             }
             const traceActive = s.traceMode && s.traceMode !== "none";

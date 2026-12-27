@@ -329,6 +329,7 @@ pub struct CommandInfoDto {
 pub struct WorkbookSnapshotDto {
     pub file_name: String,
     pub file_path: Option<String>,
+    pub version: String,
     pub dirty: bool,
     pub active_sheet: String,
     pub sheets: Vec<SheetSummaryDto>,
