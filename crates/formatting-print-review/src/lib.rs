@@ -5,7 +5,7 @@
 pub mod numfmt;
 pub mod print_review;
 
-pub use numfmt::{format_value, FormattedCell};
+pub use numfmt::{format_value, parse_number, FormattedCell};
 pub use print_review::{
     can_edit_cell, compute_page_count, expand_header_footer, fallback_font, CellProtection,
     CommentReply, HeaderFooterContext, SheetProtection, ThreadedComment,

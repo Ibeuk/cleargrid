@@ -1,4 +1,4 @@
-use engine_core::CellValue;
+use engine_core::{CellError, CellValue};
 use functions_core::eval_with_core_functions;
 
 fn assert_num(formula: &str, expected: f64, eps: f64) {
@@ -42,5 +42,14 @@ fn financial_distributions_and_text_pack2() {
     assert_eq!(eval_with_core_functions("=REPT(\"ab\",3)"), CellValue::Text("ababab".into()));
     assert_eq!(eval_with_core_functions("=DOLLAR(12.345,2)"), CellValue::Text("$12.35".into()));
     assert_eq!(eval_with_core_functions("=FIXED(12.345,1)"), CellValue::Text("12.3".into()));
+    assert_eq!(eval_with_core_functions("=DOLLAR(1234.567,0)"), CellValue::Text("$1,235".into()));
+    assert_eq!(eval_with_core_functions("=DOLLAR(-12.345,2)"), CellValue::Text("($12.35)".into()));
+    assert_eq!(eval_with_core_functions("=FIXED(1234.567,2,FALSE)"), CellValue::Text("1,234.57".into()));
+    assert_eq!(eval_with_core_functions("=FIXED(1234.567,2,TRUE)"), CellValue::Text("1234.57".into()));
+    assert_eq!(eval_with_core_functions("=FIXED(0.1+0.2,2)"), CellValue::Text("0.30".into()));
+    assert_eq!(eval_with_core_functions("=VALUE(\"$1,234.50\")"), CellValue::Number(1234.5));
+    assert_eq!(eval_with_core_functions("=VALUE(\"12.5%\")"), CellValue::Number(0.125));
+    assert_eq!(eval_with_core_functions("=VALUE(\"(42)\")"), CellValue::Number(-42.0));
+    assert_eq!(eval_with_core_functions("=VALUE(\"not a number\")"), CellValue::Error(CellError::Value));
     assert_eq!(eval_with_core_functions("=VALUETOTEXT(\"hi\",1)"), CellValue::Text("\"hi\"".into()));
 }

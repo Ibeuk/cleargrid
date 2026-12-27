@@ -43,6 +43,18 @@ fn number_format_engine_parity() {
 }
 
 #[test]
+fn general_format_uses_excel_15_significant_digits() {
+    // Excel General displays at most 15 significant digits, hiding binary
+    // floating point artifacts such as 0.1 + 0.2 = 0.30000000000000004.
+    let sum = 0.1_f64 + 0.2_f64;
+    assert_eq!(format_value(&CellValue::Number(sum), "General").text, "0.3");
+    assert_eq!(format_value(&CellValue::Number(sum), "").text, "0.3");
+    assert_eq!(format_value(&CellValue::Number(1.0 / 3.0), "General").text, "0.333333333333333");
+    assert_eq!(format_value(&CellValue::Number(123456789012345.0), "General").text, "123456789012345");
+    assert_eq!(format_value(&CellValue::Number(0.000_000_000_123), "General").text, "1.23E-10");
+}
+
+#[test]
 fn fonts_print_headers_and_protection() {
     assert_eq!(fallback_font("Calibri"), "Carlito");
     assert_eq!(fallback_font("calibri"), "Carlito");

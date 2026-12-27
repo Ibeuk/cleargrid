@@ -11,14 +11,16 @@ pub mod security;
 pub mod xml_maps_and_agile;
 pub mod zip_store;
 
+mod ooxml_roundtrip;
+
 pub use agile_decrypt::{decrypt_agile_xlsx, derive_agile_key, segment_iv};
 pub use cgrid::{diff_cgrid, export_cgrid, import_cgrid, CgridDiffLine, CgridError, CGRID_HEADER};
 pub use deflate::deflate_raw;
 pub use inflate::inflate_raw;
 pub use ooxml::{
     content_type_for_ext, format_cell_xml, parse_shared_strings_xml, read_package, write_package,
-    CellEntry, CellStyleSpec, PackageKind, SheetChartSpec, SheetComment, SheetCondRule, SheetModel,
-    WorkbookPackage,
+    CellEntry, CellStyleSpec, ChartAnchor, ChartSeriesSpec, PackageKind, SheetChartSpec,
+    SheetComment, SheetCondRule, SheetModel, WorkbookPackage,
 };
 pub use security::{
     check_zip_bomb, validate_xml_safety, validate_zip_path, xml_escape, xml_unescape, PackageError,

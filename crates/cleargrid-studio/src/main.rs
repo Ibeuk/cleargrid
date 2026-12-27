@@ -277,6 +277,301 @@ mod tests {
     }
 
     #[test]
+    fn studio_xlsx_roundtrip_preserves_extended_ooxml_structures() {
+        use engine_core::{parse_a1_ref, CellValue, DateSystem};
+        use xlsx_io::{
+            read_package, write_package, CellEntry, CellStyleSpec, ChartAnchor, ChartSeriesSpec,
+            PackageKind, SheetChartSpec, SheetComment, SheetModel, WorkbookPackage, ZipLimits,
+        };
+
+        let mut sh = SheetModel::new("Data");
+        let a1 = parse_a1_ref("A1").unwrap().coord;
+        let b1 = parse_a1_ref("B1").unwrap().coord;
+        let c1 = parse_a1_ref("C1").unwrap().coord;
+        let d1 = parse_a1_ref("D1").unwrap().coord;
+        let e1 = parse_a1_ref("E1").unwrap().coord;
+        let f1 = parse_a1_ref("F1").unwrap().coord;
+        let f2 = parse_a1_ref("F2").unwrap().coord;
+        let a3 = parse_a1_ref("A3").unwrap().coord;
+
+        sh.cells.insert(
+            a1,
+            CellEntry {
+                value: CellValue::Text("Plain".into()),
+                formula: None,
+            },
+        );
+        sh.cells.insert(
+            b1,
+            CellEntry {
+                value: CellValue::Text("Bold Tail".into()),
+                formula: None,
+            },
+        );
+        sh.rich_strings.insert(
+            b1,
+            "<si><r><rPr><b/></rPr><t>Bold</t></r><r><t xml:space=\"preserve\"> Tail</t></r></si>".into(),
+        );
+        sh.cells.insert(
+            c1,
+            CellEntry {
+                value: CellValue::number(46_380.0),
+                formula: None,
+            },
+        );
+        sh.cells.insert(
+            d1,
+            CellEntry {
+                value: CellValue::number(0.125),
+                formula: None,
+            },
+        );
+        sh.cells.insert(
+            e1,
+            CellEntry {
+                value: CellValue::number(1_234.5),
+                formula: None,
+            },
+        );
+        sh.cells.insert(
+            f1,
+            CellEntry {
+                value: CellValue::Text("Plain!".into()),
+                formula: Some("A1&\"!\"".into()),
+            },
+        );
+        sh.cells.insert(
+            f2,
+            CellEntry {
+                value: CellValue::number(84.0),
+                formula: None,
+            },
+        );
+        sh.formula_xml
+            .insert(f2, "<f t=\"shared\" si=\"0\"/>".into());
+        sh.cells.insert(
+            a3,
+            CellEntry {
+                value: CellValue::number(0.0),
+                formula: Some("SUM(B1:B2)".into()),
+            },
+        );
+        sh.formula_xml.insert(
+            a3,
+            "<f t=\"array\" ref=\"A3:A4\">SUM(B1:B2)</f>".into(),
+        );
+        let style = |fmt: &str| {
+            let mut st = CellStyleSpec::default();
+            st.num_fmt = fmt.into();
+            st
+        };
+        sh.cell_styles.insert(c1, style("mm-dd-yy"));
+        sh.cell_styles.insert(d1, style("0.00%"));
+        sh.cell_styles.insert(e1, style("0.000"));
+        sh.row_heights.insert(1, 30.0);
+        sh.sheet_protection_xml = Some("<sheetProtection sheet=\"1\" objects=\"1\"/>".into());
+        sh.data_validations_xml = Some(
+            "<dataValidations count=\"1\"><dataValidation type=\"list\" sqref=\"A1\"><formula1>\"Yes,No\"</formula1></dataValidation></dataValidations>".into(),
+        );
+        sh.hyperlinks_xml =
+            Some("<hyperlinks><hyperlink ref=\"A1\" r:id=\"rId5\"/></hyperlinks>".into());
+        sh.table_parts_xml = Some("<tableParts count=\"1\"><tablePart r:id=\"rId4\"/></tableParts>".into());
+        sh.extra_sheet_xml.push(
+            "<pageMargins left=\"0.7\" right=\"0.7\" top=\"0.75\" bottom=\"0.75\"/>".into(),
+        );
+        sh.extra_sheet_xml.push(
+            "<customWorksheetTag flag=\"yes\"><nested/></customWorksheetTag>".into(),
+        );
+        sh.extra_sheet_rels.push(
+            "<Relationship Id=\"rId4\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/table\" Target=\"../tables/table1.xml\"/>".into(),
+        );
+        sh.extra_sheet_rels.push(
+            "<Relationship Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink\" Target=\"https://example.com\" TargetMode=\"External\"/>".into(),
+        );
+        sh.comments.push(SheetComment {
+            cell: "B1".into(),
+            author: "Reviewer".into(),
+            text: "Check".into(),
+        });
+        sh.charts.push(SheetChartSpec {
+            title: "Two Series".into(),
+            chart_type: 0,
+            r0: 1,
+            c0: 2,
+            r1: 2,
+            c1: 2,
+            pos_x: 74.0,
+            pos_y: 40.0,
+            width: 400.0,
+            height: 200.0,
+        });
+        sh.chart_series.insert(
+            0,
+            vec![
+                ChartSeriesSpec {
+                    title: "Plan".into(),
+                    r0: 1,
+                    c0: 2,
+                    r1: 2,
+                    c1: 2,
+                },
+                ChartSeriesSpec {
+                    title: "Actual".into(),
+                    r0: 1,
+                    c0: 3,
+                    r1: 2,
+                    c1: 3,
+                },
+            ],
+        );
+        sh.chart_anchors.insert(0, ChartAnchor::OneCell);
+        sh.charts.push(SheetChartSpec {
+            title: "Absolute".into(),
+            chart_type: 1,
+            r0: 1,
+            c0: 2,
+            r1: 2,
+            c1: 2,
+            pos_x: 200.0,
+            pos_y: 100.0,
+            width: 300.0,
+            height: 160.0,
+        });
+        sh.chart_anchors.insert(1, ChartAnchor::Absolute);
+
+        let mut pkg = WorkbookPackage::new(PackageKind::Xlsx, DateSystem::Date1900);
+        pkg.sheets.push(sh);
+        pkg.extra_content_types.push(
+            "<Override PartName=\"/xl/tables/table1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml\"/>".into(),
+        );
+        pkg.extra_content_types.push(
+            "<Override PartName=\"/xl/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>".into(),
+        );
+        pkg.extra_workbook_rels.push(
+            "<Relationship Id=\"rIdTheme\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme\" Target=\"theme/theme1.xml\"/>".into(),
+        );
+        pkg.extra_workbook_xml
+            .push("<customWorkbookTag foo=\"bar\"/>".into());
+        pkg.passthrough_parts.insert(
+            "xl/tables/table1.xml".into(),
+            b"<table xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" id=\"1\" name=\"Table1\" displayName=\"Table1\" ref=\"A1:B2\"/>".to_vec(),
+        );
+        pkg.passthrough_parts.insert(
+            "xl/theme/theme1.xml".into(),
+            b"<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"Office\"/>".to_vec(),
+        );
+
+        let src = std::env::temp_dir().join("cleargrid_studio_ext_rt_in.xlsx");
+        let dst = std::env::temp_dir().join("cleargrid_studio_ext_rt_out.xlsx");
+        std::fs::write(&src, write_package(&pkg).unwrap()).unwrap();
+
+        let mut st = StudioState::new_demo();
+        st.open_path(&src.to_string_lossy()).unwrap();
+        st.save_path(&dst.to_string_lossy()).unwrap();
+
+        let out = read_package(&std::fs::read(&dst).unwrap(), &ZipLimits::default()).unwrap();
+        let r = &out.sheets[0];
+        assert_eq!(r.name, "Data");
+        assert_eq!(r.get_value(a1), CellValue::Text("Plain".into()));
+        assert_eq!(r.get_value(b1), CellValue::Text("Bold Tail".into()));
+        assert!(r
+            .rich_strings
+            .get(&b1)
+            .unwrap_or(&String::new())
+            .contains("<rPr><b/></rPr>"));
+        assert_eq!(r.cell_styles[&c1].num_fmt, "mm-dd-yy");
+        assert_eq!(r.cell_styles[&d1].num_fmt, "0.00%");
+        assert_eq!(r.cell_styles[&e1].num_fmt, "0.000");
+        assert_eq!(r.row_heights.get(&1), Some(&30.0));
+        assert!(r
+            .sheet_protection_xml
+            .as_deref()
+            .unwrap_or("")
+            .contains("sheetProtection"));
+        assert!(r
+            .data_validations_xml
+            .as_deref()
+            .unwrap_or("")
+            .contains("dataValidation"));
+        assert!(r.hyperlinks_xml.as_deref().unwrap_or("").contains("hyperlink"));
+        assert!(r.table_parts_xml.as_deref().unwrap_or("").contains("tableParts"));
+        assert!(r.extra_sheet_xml.iter().any(|x| x.contains("pageMargins")));
+        assert!(r
+            .extra_sheet_xml
+            .iter()
+            .any(|x| x.contains("customWorksheetTag")));
+        assert!(r
+            .extra_sheet_rels
+            .iter()
+            .any(|x| x.contains("relationships/table")));
+        assert!(r
+            .extra_sheet_rels
+            .iter()
+            .any(|x| x.contains("relationships/hyperlink")));
+        assert_eq!(r.comments.len(), 1);
+        assert_eq!(r.comments[0].cell, "B1");
+        assert_eq!(r.comments[0].text, "Check");
+        assert!(r
+            .formula_xml
+            .get(&f2)
+            .unwrap_or(&String::new())
+            .contains("t=\"shared\""));
+        assert!(r
+            .formula_xml
+            .get(&a3)
+            .unwrap_or(&String::new())
+            .contains("t=\"array\""));
+        assert_eq!(r.chart_series[&0].len(), 2);
+        assert_eq!(r.chart_series[&0][1].title, "Actual");
+        assert_eq!(r.chart_anchors.get(&0), Some(&ChartAnchor::OneCell));
+        assert_eq!(r.chart_anchors.get(&1), Some(&ChartAnchor::Absolute));
+        assert!(out
+            .extra_content_types
+            .iter()
+            .any(|ct| ct.contains("/xl/tables/table1.xml")));
+        assert!(out
+            .extra_workbook_rels
+            .iter()
+            .any(|rel| rel.contains("relationships/theme")));
+        assert!(out
+            .extra_workbook_xml
+            .iter()
+            .any(|x| x.contains("customWorkbookTag")));
+        assert!(out.passthrough_parts.contains_key("xl/tables/table1.xml"));
+        assert!(out.passthrough_parts.contains_key("xl/theme/theme1.xml"));
+
+        // A fresh blank workbook must not inherit package preservation state.
+        let fresh_path = std::env::temp_dir().join("cleargrid_studio_ext_rt_fresh.xlsx");
+        st.dispatch("file.new_blank", json!({})).unwrap();
+        st.save_path(&fresh_path.to_string_lossy()).unwrap();
+        let fresh =
+            read_package(&std::fs::read(&fresh_path).unwrap(), &ZipLimits::default()).unwrap();
+        assert!(fresh.passthrough_parts.is_empty());
+        assert!(!fresh
+            .extra_content_types
+            .iter()
+            .any(|ct| ct.contains("/xl/tables/table1.xml") || ct.contains("/xl/theme/theme1.xml")));
+        assert!(fresh.extra_workbook_rels.is_empty());
+        assert!(fresh.extra_workbook_xml.is_empty());
+        assert!(fresh.sheets[0].data_validations_xml.is_none());
+        assert!(fresh.sheets[0].table_parts_xml.is_none());
+        let _ = std::fs::remove_file(&fresh_path);
+
+        let _ = std::fs::remove_file(&src);
+        let _ = std::fs::remove_file(&dst);
+    }
+
+    #[test]
+    #[ignore = "invoked by scripts/parity_harness/run_parity.py with CLEARGRID_RT_IN/OUT"]
+    fn roundtrip_xlsx_for_excel_com_check() {
+        let input = std::env::var("CLEARGRID_RT_IN").expect("CLEARGRID_RT_IN");
+        let output = std::env::var("CLEARGRID_RT_OUT").expect("CLEARGRID_RT_OUT");
+        let mut st = StudioState::new_demo();
+        st.open_path(&input).expect("open input xlsx");
+        st.save_path(&output).expect("save round-tripped xlsx");
+    }
+
+    #[test]
     fn export_studio_xlsx_for_excel_com_check() {
         let mut st = StudioState::new_demo();
         st.dispatch("view.freeze_top_row", json!({})).unwrap();

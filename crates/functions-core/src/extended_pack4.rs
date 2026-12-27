@@ -468,15 +468,9 @@ pub fn dispatch(name: &str, args: &[CellValue]) -> Option<CellValue> {
         "TEXT" => {
             if args.len() < 2 { return Some(CellValue::Error(CellError::Value)); }
             let v = match as_number(&args[0]) { Ok(n) => n, Err(e) => return Some(CellValue::Error(e)) };
-            let fmt = as_text(&args[1]).unwrap_or_default();
-            if fmt.contains('%') {
-                CellValue::Text(format!("{:.0}%", v * 100.0))
-            } else if let Some(dot) = fmt.find('.') {
-                let dec = fmt[dot + 1..].chars().take_while(|c| *c == '0' || *c == '#').count();
-                CellValue::Text(format!("{:.*}", dec, v))
-            } else {
-                CellValue::Text(format!("{v:.0}"))
-            }
+            let fmt = match as_text(&args[1]) { Ok(s) => s, Err(e) => return Some(CellValue::Error(e)) };
+            let formatted = formatting_print_review::format_value(&CellValue::number(v), &fmt);
+            CellValue::Text(formatted.text)
         }
         "NUMBERVALUE" => {
             let s = match args.first().map(as_text) { Some(Ok(v)) => v, _ => return Some(CellValue::Error(CellError::Value)) };

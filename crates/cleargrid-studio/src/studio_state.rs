@@ -7,7 +7,7 @@ use auditing_views::{
     audit_workbook_risk, evaluate_formula_steps, xray_trace_formula, RiskSeverity, RiskSheetInput,
 };
 use calc_graph::{EvalContext, FunctionHandler};
-use engine_core::{CellCoord, CellError, CellValue, DateSystem};
+use engine_core::{CellCoord, CellError, CellValue, DateSystem, NamedRange};
 use functions_core::CoreFunctions;
 use i18n_locales::{locale_spec, supported_locales, Direction, LocaleSpec};
 use serde_json::{json, Value};
@@ -16,8 +16,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::Instant;
 use xlsx_io::{
-    export_cgrid, import_cgrid, read_package, write_package, CellEntry, CellStyleSpec, PackageKind,
-    SheetChartSpec, SheetComment, SheetCondRule, SheetModel, WorkbookPackage, ZipLimits,
+    export_cgrid, import_cgrid, read_package, write_package, CellEntry, CellStyleSpec, ChartAnchor,
+    ChartSeriesSpec, PackageKind, SheetChartSpec, SheetComment, SheetCondRule, SheetModel,
+    WorkbookPackage, ZipLimits,
 };
 
 pub const DEFAULT_COL_W: u32 = 96;
@@ -97,6 +98,19 @@ pub struct SheetExtra {
     pub strokes: Vec<DrawingStrokeDto>,
     pub protected: bool,
     pub eval_us: BTreeMap<(u32, u32), u64>,
+    pub pkg_visibility: String,
+    pub pkg_row_heights_pt: BTreeMap<u32, f64>,
+    pub pkg_sheet_protection_xml: Option<String>,
+    pub pkg_data_validations_xml: Option<String>,
+    pub pkg_hyperlinks_xml: Option<String>,
+    pub pkg_table_parts_xml: Option<String>,
+    pub pkg_extra_sheet_xml: Vec<String>,
+    pub pkg_extra_sheet_xmlns: Vec<String>,
+    pub pkg_rich_strings: BTreeMap<CellCoord, String>,
+    pub pkg_formula_xml: BTreeMap<CellCoord, String>,
+    pub pkg_extra_sheet_rels: Vec<String>,
+    pub pkg_chart_series: BTreeMap<usize, Vec<ChartSeriesSpec>>,
+    pub pkg_chart_anchors: BTreeMap<usize, ChartAnchor>,
 }
 
 impl Default for SheetExtra {
@@ -118,6 +132,19 @@ impl Default for SheetExtra {
             strokes: Vec::new(),
             protected: false,
             eval_us: BTreeMap::new(),
+            pkg_visibility: "visible".to_owned(),
+            pkg_row_heights_pt: BTreeMap::new(),
+            pkg_sheet_protection_xml: None,
+            pkg_data_validations_xml: None,
+            pkg_hyperlinks_xml: None,
+            pkg_table_parts_xml: None,
+            pkg_extra_sheet_xml: Vec::new(),
+            pkg_extra_sheet_xmlns: Vec::new(),
+            pkg_rich_strings: BTreeMap::new(),
+            pkg_formula_xml: BTreeMap::new(),
+            pkg_extra_sheet_rels: Vec::new(),
+            pkg_chart_series: BTreeMap::new(),
+            pkg_chart_anchors: BTreeMap::new(),
         }
     }
 }
@@ -198,6 +225,14 @@ pub struct StudioState {
     pub draw_tool: String,
     pub draw_color: String,
     pub next_id: u32,
+    pub pkg_kind: PackageKind,
+    pub pkg_date_system: DateSystem,
+    pub pkg_defined_names: Vec<NamedRange>,
+    pub pkg_passthrough_parts: BTreeMap<String, Vec<u8>>,
+    pub pkg_extra_content_types: Vec<String>,
+    pub pkg_extra_workbook_rels: Vec<String>,
+    pub pkg_extra_workbook_xml: Vec<String>,
+    pub pkg_extra_workbook_xmlns: Vec<String>,
     #[allow(dead_code)]
     pub bridge: agent_bridge::BridgeSession,
 }
@@ -380,6 +415,14 @@ impl StudioState {
             draw_tool: "select".to_owned(),
             draw_color: "#0F7643".to_owned(),
             next_id: 100,
+            pkg_kind: PackageKind::Xlsx,
+            pkg_date_system: DateSystem::Date1900,
+            pkg_defined_names: Vec::new(),
+            pkg_passthrough_parts: BTreeMap::new(),
+            pkg_extra_content_types: Vec::new(),
+            pkg_extra_workbook_rels: Vec::new(),
+            pkg_extra_workbook_xml: Vec::new(),
+            pkg_extra_workbook_xmlns: Vec::new(),
             bridge,
         };
 
@@ -3648,6 +3691,14 @@ impl StudioState {
         self.trace_mode = "none".to_owned();
         self.extras.clear();
         self.calc_cache.clear();
+        self.pkg_kind = PackageKind::Xlsx;
+        self.pkg_date_system = DateSystem::Date1900;
+        self.pkg_defined_names.clear();
+        self.pkg_passthrough_parts.clear();
+        self.pkg_extra_content_types.clear();
+        self.pkg_extra_workbook_rels.clear();
+        self.pkg_extra_workbook_xml.clear();
+        self.pkg_extra_workbook_xmlns.clear();
         match cmd {
             "file.new_budget" => {
                 *self = Self::new_demo();
@@ -3911,7 +3962,7 @@ impl StudioState {
             }
             sheets.push(SheetModel {
                 name: s_name.clone(),
-                visibility: "visible".to_owned(),
+                visibility: ex.pkg_visibility.clone(),
                 cells,
                 cell_styles,
                 merges: ex.merged.iter().map(|&(a, b, c, d)| range_a1(a, b, c, d)).collect(),
@@ -3924,22 +3975,59 @@ impl StudioState {
                 comments,
                 cond_rules,
                 charts,
+                row_heights: ex.pkg_row_heights_pt.clone(),
+                sheet_protection_xml: ex.pkg_sheet_protection_xml.clone(),
+                data_validations_xml: ex.pkg_data_validations_xml.clone(),
+                hyperlinks_xml: ex.pkg_hyperlinks_xml.clone(),
+                table_parts_xml: ex.pkg_table_parts_xml.clone(),
+                extra_sheet_xml: ex.pkg_extra_sheet_xml.clone(),
+                extra_sheet_xmlns: ex.pkg_extra_sheet_xmlns.clone(),
+                rich_strings: ex.pkg_rich_strings.clone(),
+                formula_xml: ex.pkg_formula_xml.clone(),
+                extra_sheet_rels: ex.pkg_extra_sheet_rels.clone(),
+                chart_series: ex.pkg_chart_series.clone(),
+                chart_anchors: ex.pkg_chart_anchors.clone(),
             });
         }
         WorkbookPackage {
-            kind: PackageKind::Xlsx,
-            date_system: DateSystem::Date1900,
+            kind: self.pkg_kind,
+            date_system: self.pkg_date_system,
             sheets,
-            defined_names: Vec::new(),
-            passthrough_parts: BTreeMap::new(),
+            defined_names: self.pkg_defined_names.clone(),
+            passthrough_parts: self.pkg_passthrough_parts.clone(),
+            extra_content_types: self.pkg_extra_content_types.clone(),
+            extra_workbook_rels: self.pkg_extra_workbook_rels.clone(),
+            extra_workbook_xml: self.pkg_extra_workbook_xml.clone(),
+            extra_workbook_xmlns: self.pkg_extra_workbook_xmlns.clone(),
         }
     }
 
     fn from_workbook_package(&mut self, pkg: &WorkbookPackage) {
         self.sheets_order.clear();
         self.extras.clear();
+        self.pkg_kind = pkg.kind;
+        self.pkg_date_system = pkg.date_system;
+        self.pkg_defined_names = pkg.defined_names.clone();
+        self.pkg_passthrough_parts = pkg.passthrough_parts.clone();
+        self.pkg_extra_content_types = pkg.extra_content_types.clone();
+        self.pkg_extra_workbook_rels = pkg.extra_workbook_rels.clone();
+        self.pkg_extra_workbook_xml = pkg.extra_workbook_xml.clone();
+        self.pkg_extra_workbook_xmlns = pkg.extra_workbook_xmlns.clone();
         for sh in &pkg.sheets {
             let mut ex = SheetExtra::default();
+            ex.pkg_visibility = sh.visibility.clone();
+            ex.pkg_row_heights_pt = sh.row_heights.clone();
+            ex.pkg_sheet_protection_xml = sh.sheet_protection_xml.clone();
+            ex.pkg_data_validations_xml = sh.data_validations_xml.clone();
+            ex.pkg_hyperlinks_xml = sh.hyperlinks_xml.clone();
+            ex.pkg_table_parts_xml = sh.table_parts_xml.clone();
+            ex.pkg_extra_sheet_xml = sh.extra_sheet_xml.clone();
+            ex.pkg_extra_sheet_xmlns = sh.extra_sheet_xmlns.clone();
+            ex.pkg_rich_strings = sh.rich_strings.clone();
+            ex.pkg_formula_xml = sh.formula_xml.clone();
+            ex.pkg_extra_sheet_rels = sh.extra_sheet_rels.clone();
+            ex.pkg_chart_series = sh.chart_series.clone();
+            ex.pkg_chart_anchors = sh.chart_anchors.clone();
             for (coord, entry) in &sh.cells {
                 let raw = if let Some(f) = &entry.formula {
                     format!("={}", f.trim_start_matches('='))

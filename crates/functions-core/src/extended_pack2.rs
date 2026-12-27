@@ -332,18 +332,29 @@ pub fn dispatch(name: &str, args: &[CellValue]) -> Option<CellValue> {
         }
         "DOLLAR" => {
             let num = match args.first().map(as_number) { Some(Ok(v)) => v, _ => return Some(CellValue::Error(CellError::Value)) };
-            let dec = args.get(1).and_then(|v| as_number(v).ok()).unwrap_or(2.0).max(0.0) as usize;
-            let abs_s = format!("{:.*}", dec, num.abs());
-            if num < 0.0 {
-                CellValue::Text(format!("(${abs_s})"))
+            let dec = args.get(1).and_then(|v| as_number(v).ok()).unwrap_or(2.0).trunc().max(0.0) as usize;
+            let zeros = "0".repeat(dec);
+            let pattern = if dec == 0 {
+                "$#,##0;($#,##0)".to_owned()
             } else {
-                CellValue::Text(format!("${abs_s}"))
-            }
+                format!("$#,##0.{zeros};($#,##0.{zeros})")
+            };
+            CellValue::Text(formatting_print_review::format_value(&CellValue::number(num), &pattern).text)
         }
         "FIXED" => {
             let num = match args.first().map(as_number) { Some(Ok(v)) => v, _ => return Some(CellValue::Error(CellError::Value)) };
-            let dec = args.get(1).and_then(|v| as_number(v).ok()).unwrap_or(2.0).max(0.0) as usize;
-            CellValue::Text(format!("{:.*}", dec, num))
+            let dec = args.get(1).and_then(|v| as_number(v).ok()).unwrap_or(2.0).trunc().max(0.0) as usize;
+            let no_commas = match args.get(2) {
+                Some(CellValue::Empty) | None => false,
+                Some(v) => match as_bool(v) { Ok(b) => b, Err(e) => return Some(CellValue::Error(e)) },
+            };
+            let int_pat = if no_commas { "0" } else { "#,##0" };
+            let pattern = if dec == 0 {
+                int_pat.to_owned()
+            } else {
+                format!("{int_pat}.{}", "0".repeat(dec))
+            };
+            CellValue::Text(formatting_print_review::format_value(&CellValue::number(num), &pattern).text)
         }
         "REPT" => {
             if args.len() < 2 { return Some(CellValue::Error(CellError::Value)); }

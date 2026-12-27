@@ -389,8 +389,13 @@ fn fn_exact(args: &[CellValue]) -> Result<CellValue, CellError> {
 }
 
 fn fn_value(args: &[CellValue]) -> Result<CellValue, CellError> {
+    if let Some(CellValue::Number(n)) = args.first() {
+        return Ok(CellValue::number(*n));
+    }
     let s = as_text(args.first().ok_or(CellError::Value)?)?;
-    s.trim().parse::<f64>().map(CellValue::number).map_err(|_| CellError::Value)
+    formatting_print_review::parse_number(&s)
+        .map(CellValue::number)
+        .ok_or(CellError::Value)
 }
 
 fn fn_text_before_after(args: &[CellValue], before: bool) -> Result<CellValue, CellError> {

@@ -1834,6 +1834,15 @@
         };
         td.oncontextmenu = (e) => {
           e.preventDefault();
+          const snap = state.snap;
+          // Right-click inside the current selection keeps the whole range
+          // selected so menu/ribbon actions apply to every selected cell.
+          const insideSel = snap && r >= snap.selR0 && r <= snap.selR1 && c >= snap.selC0 && c <= snap.selC1;
+          if (insideSel) {
+            state.ctxMenu = { x: e.clientX, y: e.clientY };
+            render();
+            return;
+          }
           optimisticActive(r, c);
           runCmd("cell.select", { row: r, col: c }, { silent: true }).then(() => {
             state.ctxMenu = { x: e.clientX, y: e.clientY };

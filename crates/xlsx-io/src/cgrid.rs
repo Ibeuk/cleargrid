@@ -293,6 +293,10 @@ pub fn import_cgrid(text: &str) -> Result<WorkbookPackage, CgridError> {
         sheets,
         defined_names,
         passthrough_parts: BTreeMap::new(),
+        extra_content_types: Vec::new(),
+        extra_workbook_rels: Vec::new(),
+        extra_workbook_xml: Vec::new(),
+        extra_workbook_xmlns: Vec::new(),
     })
 }
 

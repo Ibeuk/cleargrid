@@ -73,6 +73,11 @@ fn pack4_bessel_complex_bases_matrix_and_bonds() {
     assert_num("=XIRR({-1000,1100},{44000,44365})", 0.1, 1e-4);
     assert_num("=DATEVALUE(\"2020-01-01\")", 43831.0, 1.0);
     assert_num("=TIMEVALUE(\"12:00:00\")", 0.5, 1e-9);
+    assert_eq!(eval_with_core_functions("=TEXT(0.1+0.2,\"General\")"), CellValue::Text("0.3".into()));
+    assert_eq!(eval_with_core_functions("=TEXT(1234.567,\"#,##0.00\")"), CellValue::Text("1,234.57".into()));
+    assert_eq!(eval_with_core_functions("=TEXT(0.125,\"0.00%\")"), CellValue::Text("12.50%".into()));
+    assert_eq!(eval_with_core_functions("=TEXT(46380,\"yyyy-mm-dd\")"), CellValue::Text("2026-12-24".into()));
+    assert_eq!(eval_with_core_functions("=TEXT(-5,\"[Green]0;[Red](0)\")"), CellValue::Text("(5)".into()));
     assert_eq!(eval_with_core_functions("=ISODD(3)"), CellValue::Bool(true));
     assert_eq!(eval_with_core_functions("=ISEVEN(4)"), CellValue::Bool(true));
 

@@ -232,10 +232,78 @@ fn format_general(n: f64) -> String {
         return "0".to_owned();
     }
     if n.fract() == 0.0 && n.abs() < 1e15 {
-        format!("{}", n as i64)
-    } else {
-        format!("{n}")
+        return format!("{}", n as i64);
     }
+    let rounded = round_significant(n, 15);
+    let abs = rounded.abs();
+    if abs != 0.0 && (abs >= 1e15 || abs < 1e-9) {
+        let raw = format!("{:.14E}", rounded);
+        if let Some((mant, exp)) = raw.split_once('E') {
+            let mant = mant.trim_end_matches('0').trim_end_matches('.');
+            let exp_num = exp.parse::<i32>().unwrap_or(0);
+            let sign = if exp_num >= 0 { '+' } else { '-' };
+            return format!("{mant}E{sign}{:02}", exp_num.abs());
+        }
+        return raw;
+    }
+    let s = format!("{}", rounded);
+    if s == "-0" { "0".to_owned() } else { s }
+}
+
+fn round_significant(n: f64, digits: i32) -> f64 {
+    if n == 0.0 || !n.is_finite() {
+        return n;
+    }
+    let d = n.abs().log10().floor() as i32;
+    let power = digits - 1 - d;
+    if power.abs() > 300 {
+        return n;
+    }
+    let factor = 10_f64.powi(power);
+    let scaled = n * factor;
+    scaled.round() / factor
+}
+
+/// Parses an Excel-style numeric text value accepted by `VALUE()`:
+/// optional currency symbol, thousands separators, percent sign, and
+/// accounting parentheses for negative values.
+pub fn parse_number(text: &str) -> Option<f64> {
+    let mut s = text.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let mut negative = false;
+    if s.starts_with('(') && s.ends_with(')') {
+        negative = true;
+        s = s[1..s.len() - 1].trim();
+    }
+    let mut percent = 0i32;
+    while let Some(stripped) = s.strip_suffix('%') {
+        percent += 1;
+        s = stripped.trim();
+    }
+    let mut cleaned = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            ',' | ' ' | '\u{00A0}' | '\u{202F}' => {}
+            '$' | '€' | '£' | '¥' | '₹' | '₽' => {}
+            other => cleaned.push(other),
+        }
+    }
+    if cleaned.is_empty() {
+        return None;
+    }
+    let mut val = cleaned.parse::<f64>().ok()?;
+    if !val.is_finite() {
+        return None;
+    }
+    if negative {
+        val = -val.abs();
+    }
+    if percent > 0 {
+        val /= 100_f64.powi(percent);
+    }
+    Some(val)
 }
 
 fn format_numeric_pattern(mut mag: f64, pattern: &str) -> String {
