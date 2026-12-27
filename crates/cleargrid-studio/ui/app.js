@@ -1121,25 +1121,38 @@
     return thead;
   }
 
-  function buildRulerTicksHtml(s, hiddenRows, hiddenCols, numCols, colWArr, colLeft, freezeCols, cStart, cEnd, rowMetrics, rStart, rEnd) {
+  function buildRulerTicksHtml(s, totalTableW, rowMetrics, scale, scrollLeft, scrollTop, viewW, viewH) {
     const headW = s.settings.showHeadings ? 38 : 0;
-    const seen = new Set();
+    const theadH = 22;
+    const minorStep = 20;
+    const majorStep = 100;
+    const pad = 240;
+    const safeScale = Math.max(0.05, scale || 1);
+    const totalBaseW = Math.max(0, (totalTableW - headW) / safeScale);
+    const totalBaseH = Math.max(0, (rowMetrics ? rowMetrics.totalH : 0) / safeScale);
     const topParts = [];
-    const addCol = (c) => {
-      if (c < 0 || c >= numCols || seen.has(c) || hiddenCols.has(c)) return;
-      seen.add(c);
-      const w = colWArr[c];
-      if (w <= 0) return;
-      topParts.push(`<span class="ruler-col-tick" style="left:${headW + colLeft[c]}px;width:${w}px" title="${colLetters(c)} · ${w}px">${colLetters(c)}</span>`);
-    };
-    for (let c = 0; c < freezeCols; c++) addCol(c);
-    for (let c = cStart; c <= cEnd; c++) addCol(c);
     const leftParts = [];
-    for (let r = rStart; r <= rEnd; r++) {
-      if (hiddenRows.has(r)) continue;
-      const h = rowMetrics.heightOf(r);
-      if (h <= 0) continue;
-      leftParts.push(`<span class="ruler-row-tick" style="top:${22 + rowMetrics.topOf(r)}px;height:${h}px" title="${r + 1} · ${h}px">${r + 1}</span>`);
+    const startX = Math.ceil(Math.max(0, (scrollLeft - pad - headW) / safeScale) / minorStep) * minorStep;
+    const endX = Math.min(totalBaseW, (scrollLeft + viewW + pad - headW) / safeScale);
+    for (let bx = startX; bx <= endX + 0.001; bx += minorStep) {
+      const v = Math.round(bx);
+      const x = headW + v * safeScale;
+      if (v % majorStep === 0) {
+        topParts.push(`<span class="ruler-tick ruler-col-major" style="left:${x.toFixed(1)}px">${v}</span>`);
+      } else {
+        topParts.push(`<i class="ruler-tick ruler-col-minor" style="left:${x.toFixed(1)}px"></i>`);
+      }
+    }
+    const startY = Math.ceil(Math.max(0, (scrollTop - pad - theadH) / safeScale) / minorStep) * minorStep;
+    const endY = Math.min(totalBaseH, (scrollTop + viewH + pad - theadH) / safeScale);
+    for (let by = startY; by <= endY + 0.001; by += minorStep) {
+      const v = Math.round(by);
+      const y = theadH + v * safeScale;
+      if (v % majorStep === 0) {
+        leftParts.push(`<span class="ruler-tick ruler-row-major" style="top:${y.toFixed(1)}px">${v}</span>`);
+      } else {
+        leftParts.push(`<i class="ruler-tick ruler-row-minor" style="top:${y.toFixed(1)}px"></i>`);
+      }
     }
     return { top: topParts.join(""), left: leftParts.join("") };
   }
@@ -1344,15 +1357,15 @@
     state.lastREnd = rEnd;
     state.lastCStart = cw.cStart;
     state.lastCEnd = cw.cEnd;
-    state.virtualMeta = { numRows, numCols, rowH: rowMetrics.baseH, rowMetrics, overscanRows, overscanCols, freezeCols, hiddenCols, colWArr, colLeft, scale };
+    state.virtualMeta = { numRows, numCols, totalTableW, rowH: rowMetrics.baseH, rowMetrics, overscanRows, overscanCols, freezeCols, hiddenCols, colWArr, colLeft, scale };
 
     const colgroup = buildGridColgroupHtml(s.settings.showHeadings, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW, hiddenCols);
     const thead = buildGridTheadHtml(s, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW, hiddenCols);
     const hlRanges = extractFormulaRefRanges(activeFormulaHighlightText());
     const tbody = buildGridRowsHtml(s, map, hiddenRows, hiddenCols, numRows, numCols, rStart, rEnd, cw.cStart, cw.cEnd, freezeCols, colWArr, cw.leftSpacerW, cw.rightSpacerW, scale, rowMetrics, hlRanges);
-    const rulerTicks = buildRulerTicksHtml(s, hiddenRows, hiddenCols, numCols, colWArr, colLeft, freezeCols, cw.cStart, cw.cEnd, rowMetrics, rStart, rEnd);
+    const rulerTicks = buildRulerTicksHtml(s, totalTableW, rowMetrics, scale, scrollLeft, scrollTop, viewW, viewH);
     const showRuler = !!s.settings.showRuler;
-    const rulerHtml = showRuler ? `<div class="ruler-corner" aria-hidden="true"></div>
+    const rulerHtml = showRuler ? `<div class="ruler-corner" aria-hidden="true"><span>px</span></div>
       <div class="ruler-top" id="ruler-top"><div class="ruler-inner" id="ruler-top-inner" style="width:${totalTableW}px;transform:translateX(-${scrollLeft}px)">${rulerTicks.top}</div></div>
       <div class="ruler-left" id="ruler-left"><div class="ruler-inner" id="ruler-left-inner" style="height:${22 + rowMetrics.totalH}px;transform:translateY(-${scrollTop}px)">${rulerTicks.left}</div></div>` : "";
 
@@ -2637,7 +2650,7 @@
               const rulerTopInner = document.getElementById("ruler-top-inner");
               const rulerLeftInner = document.getElementById("ruler-left-inner");
               if (rulerTopInner || rulerLeftInner) {
-                const ticks = buildRulerTicksHtml(s, hiddenRows, hiddenCols, vm.numCols, vm.colWArr, vm.colLeft, vm.freezeCols, cw.cStart, cw.cEnd, vm.rowMetrics, newStart, newEnd);
+                const ticks = buildRulerTicksHtml(s, vm.totalTableW, vm.rowMetrics, vm.scale, gs.scrollLeft, gs.scrollTop, viewW, viewH);
                 if (rulerTopInner) {
                   rulerTopInner.innerHTML = ticks.top;
                   rulerTopInner.style.transform = `translateX(-${gs.scrollLeft}px)`;
