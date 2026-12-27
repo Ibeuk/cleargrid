@@ -11,6 +11,10 @@
   --header-text: #4B5563;
   --header-active-bg: #E6F4EC;
   --header-active-text: #0F7643;
+  --ruler-bg: #E7EDF5;
+  --ruler-border: #7C8BA0;
+  --ruler-text: #111827;
+  --ruler-tick: #64748B;
   --text: #191C1E;
   --text-muted: #5F6872;
   --accounting-border: #475569;
@@ -48,6 +52,10 @@ html.dark {
   --header-text: #9BA3AF;
   --header-active-bg: #183629;
   --header-active-text: #7ED99C;
+  --ruler-bg: #2A3038;
+  --ruler-border: #64748B;
+  --ruler-text: #F3F4F6;
+  --ruler-tick: #94A3B8;
   --text: #E5E7EB;
   --text-muted: #9BA3AF;
   --accounting-border: #94A3B8;
@@ -297,15 +305,15 @@ html.dark .risk-pill { color: #FCD34D; border-color: rgba(245, 158, 11, 0.35); }
 .workspace { flex: 1; min-height: 0; display: flex; position: relative; overflow: hidden; }
 .grid-shell { flex: 1; min-width: 0; min-height: 0; position: relative; display: flex; overflow: hidden; }
 .grid-container { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: auto; background: var(--grid-bg); }
-.grid-shell.rulers-on > .grid-container { margin-top: 18px; margin-left: 30px; }
-.ruler-corner { position: absolute; top: 0; left: 0; width: 30px; height: 18px; z-index: 35; background: var(--header-bg); border-right: 1px solid var(--grid-line); border-bottom: 1px solid var(--grid-line); box-sizing: border-box; }
-.ruler-top { position: absolute; top: 0; left: 30px; right: 0; height: 18px; overflow: hidden; z-index: 34; background: var(--header-bg); border-bottom: 1px solid var(--grid-line); box-sizing: border-box; }
-.ruler-left { position: absolute; top: 18px; left: 0; bottom: 0; width: 30px; overflow: hidden; z-index: 34; background: var(--header-bg); border-right: 1px solid var(--grid-line); box-sizing: border-box; }
+.grid-shell.rulers-on > .grid-container { margin-top: 24px; margin-left: 40px; }
+.ruler-corner { position: absolute; top: 0; left: 0; width: 40px; height: 24px; z-index: 60; background: var(--ruler-bg); border-right: 2px solid var(--ruler-border); border-bottom: 2px solid var(--ruler-border); box-sizing: border-box; }
+.ruler-top { position: absolute; top: 0; left: 40px; right: 0; height: 24px; overflow: hidden; z-index: 60; background: var(--ruler-bg); border-bottom: 2px solid var(--ruler-border); box-sizing: border-box; pointer-events: none; }
+.ruler-left { position: absolute; top: 24px; left: 0; bottom: 0; width: 40px; overflow: hidden; z-index: 60; background: var(--ruler-bg); border-right: 2px solid var(--ruler-border); box-sizing: border-box; pointer-events: none; }
 .ruler-inner { position: absolute; top: 0; left: 0; will-change: transform; }
 .ruler-top .ruler-inner { height: 100%; }
 .ruler-left .ruler-inner { width: 100%; }
-.ruler-col-tick { position: absolute; top: 0; height: 17px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; font-size: 9px; color: var(--header-text); border-right: 1px solid var(--grid-line); }
-.ruler-row-tick { position: absolute; left: 0; width: 30px; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; padding-right: 4px; overflow: hidden; white-space: nowrap; font-size: 9px; color: var(--header-text); border-bottom: 1px solid var(--grid-line); }
+.ruler-col-tick { position: absolute; top: 0; height: 22px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; overflow: hidden; white-space: nowrap; font-size: 10px; font-weight: 700; color: var(--ruler-text); border-right: 1px solid var(--ruler-tick); background: var(--ruler-bg); }
+.ruler-row-tick { position: absolute; left: 0; width: 40px; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-end; padding-right: 7px; overflow: hidden; white-space: nowrap; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ruler-text); border-bottom: 1px solid var(--ruler-tick); background: var(--ruler-bg); }
 .grid-table { border-collapse: separate; border-spacing: 0; table-layout: fixed; background: var(--grid-bg); }
 .grid-table.no-gridlines td.cell { border-color: transparent; }
 
