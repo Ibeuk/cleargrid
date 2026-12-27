@@ -1991,8 +1991,29 @@ impl StudioState {
                     let norm = norm.strip_suffix('\n').unwrap_or(&norm);
                     let use_internal = !self.clipboard.is_empty() && norm == self.clip_tsv;
                     if !use_internal && !norm.is_empty() {
-                        self.push_undo();
                         let rows = parse_delimited(norm, '\t');
+                        if let Some(spill_map) = self.spill_origins.get(&self.active_sheet) {
+                            for (dr, cols) in rows.iter().enumerate() {
+                                for (dc, val) in cols.iter().enumerate() {
+                                    if skip_blanks && val.is_empty() {
+                                        continue;
+                                    }
+                                    let (nr, nc) = if transpose {
+                                        (tr + dc as u32, tc + dr as u32)
+                                    } else {
+                                        (tr + dr as u32, tc + dc as u32)
+                                    };
+                                    if let Some(&(or, oc)) = spill_map.get(&(nr, nc)) {
+                                        return Err(format!(
+                                            "Cannot paste over spilled cell {} (from {})",
+                                            addr_a1(nr, nc),
+                                            addr_a1(or, oc)
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                        self.push_undo();
                         let mut pasted_cells = 0usize;
                         for (dr, cols) in rows.iter().enumerate() {
                             for (dc, val) in cols.iter().enumerate() {
