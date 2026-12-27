@@ -1274,22 +1274,42 @@ impl StudioState {
                 );
                 cell_value_to_string(&v)
             });
-            for (i, step) in evaluate_formula_steps(&raw, get_val_f64).into_iter().enumerate() {
-                let is_err = step.result.starts_with('#');
-                steps.push(XRayStepDto {
-                    index: i + 1,
-                    label: step.expression,
-                    detail: format!("Reduced: {}", step.underlined),
-                    result: step.result,
-                    is_error: is_err,
-                    refs: precedents.clone(),
+            let raw_steps = evaluate_formula_steps(&raw, get_val_f64);
+            let is_arith_only = !raw_steps.is_empty()
+                && !raw_steps.iter().any(|s| {
+                    s.result == "#VALUE!"
+                        && (s.underlined.contains(':')
+                            || s.underlined.contains(',')
+                            || s.underlined.contains('('))
                 });
-            }
-            if steps.is_empty() {
+            if is_arith_only {
+                for (i, step) in raw_steps.into_iter().enumerate() {
+                    let is_err = step.result.starts_with('#');
+                    steps.push(XRayStepDto {
+                        index: i + 1,
+                        label: step.expression,
+                        detail: format!("Reduced: {}", step.underlined),
+                        result: step.result,
+                        is_error: is_err,
+                        refs: precedents.clone(),
+                    });
+                }
+            } else if !trace.steps.is_empty() {
+                for (i, node) in trace.steps.iter().enumerate() {
+                    steps.push(XRayStepDto {
+                        index: i + 1,
+                        label: node.expression.clone(),
+                        detail: format!("Evaluated ({})", node.kind),
+                        result: node.value.clone(),
+                        is_error: node.error.is_some(),
+                        refs: precedents.clone(),
+                    });
+                }
+            } else {
                 steps.push(XRayStepDto {
                     index: 1,
                     label: raw.clone(),
-                    detail: format!("Nodes traced: {}", trace.steps.len()),
+                    detail: format!("Result: {}", trace.final_value),
                     result: trace.final_value.clone(),
                     is_error: trace.error_origin.is_some(),
                     refs: precedents.clone(),

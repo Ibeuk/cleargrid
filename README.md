@@ -12,6 +12,10 @@
   <img src="https://img.shields.io/badge/status-Early%20Alpha%20%2F%20MVP-orange.svg" alt="Status">
 </p>
 
+<p align="center">
+  <img src="docs/assets/demo.gif" alt="ClearGrid Studio live demo — borders, range context menu, dynamic array spill, chart resize, and X-Ray debugger" width="960">
+</p>
+
 ---
 
 ## Architecture
