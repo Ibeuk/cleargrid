@@ -44,6 +44,8 @@ pub struct CellDto {
     pub pr_status: Option<String>,
     pub eval_us: Option<u64>,
     pub has_risk: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spill_origin: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

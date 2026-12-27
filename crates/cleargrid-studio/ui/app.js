@@ -75,6 +75,9 @@
     selectedChart: null, // chart id with selection frame / resize handles
     lastRStart: -1,
     lastREnd: -1,
+    lastCStart: -1,
+    lastCEnd: -1,
+    lastCopyTsv: "",
     virtualMeta: null,
     commands: [],
     fnResults: [],
@@ -460,10 +463,74 @@
     render();
   }
 
+  function normalizeTsv(text) {
+    return String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n$/, "");
+  }
+
+  function buildSelectionTsv() {
+    const s = state.snap;
+    if (!s) return "";
+    const map = cellMap();
+    const lines = [];
+    for (let r = s.selR0; r <= s.selR1; r++) {
+      const cols = [];
+      for (let c = s.selC0; c <= s.selC1; c++) {
+        const cell = map.get(`${r}:${c}`);
+        cols.push(cell ? String(cell.display || "").replace(/[\t\r\n]/g, " ") : "");
+      }
+      lines.push(cols.join("\t"));
+    }
+    return lines.join("\n");
+  }
+
+  async function writeOsClipboard(text) {
+    if (text == null) return false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) { /* fallback below */ }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async function readOsClipboard() {
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+        return await navigator.clipboard.readText();
+      }
+    } catch (_) { /* permission denied or unavailable */ }
+    return null;
+  }
+
   let cmdQueue = Promise.resolve();
   function runCmd(cmd, payload, opts) {
     const callToken = state.optimisticSeq;
-    const exec = () => executeCmd(cmd, payload, opts, callToken);
+    const exec = async () => {
+      let nextPayload = payload || {};
+      if (cmd === "home.paste" && nextPayload.externalText == null) {
+        const ext = await readOsClipboard();
+        if (ext != null && ext !== "") {
+          const norm = normalizeTsv(ext);
+          if (norm !== "" && norm !== state.lastCopyTsv) {
+            nextPayload = Object.assign({}, nextPayload, { externalText: ext });
+          }
+        }
+      }
+      return executeCmd(cmd, nextPayload, opts, callToken);
+    };
     const p = cmdQueue.then(exec, exec);
     cmdQueue = p.then(() => {}, () => {});
     return p;
@@ -504,6 +571,13 @@
       }
       applyThemeAndLocale();
       if (opts && opts.silent !== true && res.message) showToast(localizedStatus(res.message));
+      if (cmd === "home.copy" || cmd === "home.cut") {
+        const tsv = res.data && typeof res.data.tsv === "string" ? res.data.tsv : "";
+        if (tsv) {
+          state.lastCopyTsv = normalizeTsv(tsv);
+          writeOsClipboard(tsv);
+        }
+      }
       if (cmd === "formulas.xray" || cmd === "formulas.heatmap") {
         state.xray = res.data;
         state.drawer = "xray";
@@ -892,13 +966,75 @@
     return (spec.colors && spec.colors[side]) || spec.color || "var(--accounting-border,#475569)";
   }
 
-  function buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, scale, hlRanges) {
+  function computeColWindow(scrollLeft, viewW, colLeft, colWArr, numCols, freezeCols, overscanCols) {
+    const fCols = Math.max(0, Math.min(freezeCols || 0, numCols));
+    if (fCols >= numCols) {
+      return { cStart: numCols, cEnd: numCols - 1, leftSpacerW: 0, rightSpacerW: 0, frozenEndX: colLeft[numCols] || 0 };
+    }
+    const frozenEndX = colLeft[fCols];
+    const visLeft = Math.max(frozenEndX, scrollLeft);
+    const visRight = scrollLeft + viewW;
+    let first = fCols;
+    while (first < numCols && colLeft[first] + colWArr[first] < visLeft) first++;
+    let last = first;
+    while (last < numCols - 1 && colLeft[last] < visRight) last++;
+    const cStart = Math.max(fCols, first - overscanCols);
+    const cEnd = Math.min(numCols - 1, last + overscanCols);
+    const leftSpacerW = Math.max(0, colLeft[cStart] - frozenEndX);
+    const totalColsW = colLeft[numCols - 1] + colWArr[numCols - 1];
+    const rightSpacerW = Math.max(0, totalColsW - (colLeft[cEnd] + colWArr[cEnd]));
+    return { cStart, cEnd, leftSpacerW, rightSpacerW, frozenEndX };
+  }
+
+  function buildGridColgroupHtml(showHeadings, freezeCols, colWArr, cStart, cEnd, leftSpacerW, rightSpacerW) {
+    let html = showHeadings ? `<col style="width:38px">` : "";
+    for (let c = 0; c < freezeCols; c++) {
+      const w = colWArr[c];
+      html += `<col style="width:${w}px;min-width:${w}px">`;
+    }
+    if (leftSpacerW > 0) html += `<col style="width:${leftSpacerW}px;min-width:${leftSpacerW}px">`;
+    for (let c = cStart; c <= cEnd; c++) {
+      const w = colWArr[c];
+      html += `<col style="width:${w}px;min-width:${w}px">`;
+    }
+    if (rightSpacerW > 0) html += `<col style="width:${rightSpacerW}px;min-width:${rightSpacerW}px">`;
+    return html;
+  }
+
+  function buildGridTheadHtml(s, freezeCols, colWArr, cStart, cEnd, leftSpacerW, rightSpacerW) {
+    if (!s.settings.showHeadings) return "";
+    let thead = `<tr><th class="grid-corner"></th>`;
+    let leftAcc = 38;
+    const renderColHdr = (c, frozen) => {
+      const w = colWArr[c];
+      const isAct = c >= s.selC0 && c <= s.selC1;
+      const st = frozen
+        ? `style="position:sticky;left:${leftAcc}px;z-index:26;width:${w}px;min-width:${w}px"`
+        : `style="width:${w}px;min-width:${w}px"`;
+      leftAcc += w;
+      return `<th class="col-hdr ${isAct ? "active" : ""}" data-col-hdr="${c}" ${st}>${colLetters(c)}<span class="col-resize" data-resize-col="${c}" title="${esc(t("resize_col_tip"))}"></span></th>`;
+    };
+    for (let c = 0; c < freezeCols; c++) thead += renderColHdr(c, true);
+    if (leftSpacerW > 0) {
+      thead += `<th class="col-hdr col-spacer" aria-hidden="true" style="width:${leftSpacerW}px;min-width:${leftSpacerW}px;padding:0;border:none;background:transparent"></th>`;
+      leftAcc += leftSpacerW;
+    }
+    for (let c = cStart; c <= cEnd; c++) thead += renderColHdr(c, false);
+    if (rightSpacerW > 0) {
+      thead += `<th class="col-hdr col-spacer" aria-hidden="true" style="width:${rightSpacerW}px;min-width:${rightSpacerW}px;padding:0;border:none;background:transparent"></th>`;
+    }
+    thead += `</tr>`;
+    return thead;
+  }
+
+  function buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cStart, cEnd, freezeCols, colWArr, leftSpacerW, rightSpacerW, scale, hlRanges) {
     const rowH = Math.max(16, Math.round(20 * scale));
     const topSpacerH = rStart * rowH;
     const botSpacerH = Math.max(0, (numRows - 1 - rEnd) * rowH);
+    const visColCount = (s.settings.showHeadings ? 1 : 0) + freezeCols + (leftSpacerW > 0 ? 1 : 0) + Math.max(0, cEnd - cStart + 1) + (rightSpacerW > 0 ? 1 : 0);
     let tbody = "";
     if (topSpacerH > 0) {
-      tbody += `<tr style="height:${topSpacerH}px" aria-hidden="true"><td colspan="${numCols + (s.settings.showHeadings ? 1 : 0)}" style="padding:0;border:none;background:transparent"></td></tr>`;
+      tbody += `<tr style="height:${topSpacerH}px" aria-hidden="true"><td colspan="${visColCount}" style="padding:0;border:none;background:transparent"></td></tr>`;
     }
     const multiSel = s.selR1 > s.selR0 || s.selC1 > s.selC0;
     const rowHasSubtotal = new Set();
@@ -914,6 +1050,97 @@
       borderSpecCache.set(k, sp);
       return sp;
     };
+    const renderCellTd = (r, c, frozenLeft) => {
+      const cell = map.get(`${r}:${c}`);
+      const isAct = r === s.activeRow && c === s.activeCol;
+      const inSel = r >= s.selR0 && r <= s.selR1 && c >= s.selC0 && c <= s.selC1;
+      const classes = ["cell"];
+      if (inSel && !isAct) classes.push("in-sel");
+      if (inSel && multiSel) {
+        if (r === s.selR0) classes.push("sel-top");
+        if (r === s.selR1) classes.push("sel-bot");
+        if (c === s.selC0) classes.push("sel-left");
+        if (c === s.selC1) classes.push("sel-right");
+      }
+      if (isAct) classes.push("active-cell");
+      for (const rg of hlRanges) {
+        if (r >= rg.r0 && r <= rg.r1 && c >= rg.c0 && c <= rg.c1) {
+          classes.push(`ref-hl-${rg.idx}`);
+        }
+      }
+      let extraAttrs = "";
+      if (cell) {
+        if (cell.wrap) classes.push("wrap");
+        if (cell.isError) classes.push("is-error");
+        if (cell.traceRole === "precedent") classes.push("trace-prec");
+        if (cell.traceRole === "dependent") classes.push("trace-dep");
+        if (cell.prStatus) classes.push("pr-cell");
+        if (cell.spillOrigin) {
+          classes.push("spill-child");
+          extraAttrs += ` data-spill-origin="${esc(cell.spillOrigin)}" title="Spilled from ${esc(cell.spillOrigin)} (read-only)"`;
+        }
+      }
+      let style = "";
+      if (frozenLeft != null) {
+        style += `position:sticky;left:${frozenLeft}px;z-index:12;background:var(--grid-bg);`;
+      }
+      if (cell) {
+        if (cell.bgColor) style += `background:${cell.bgColor};`;
+        else if (cell.condBg) style += `background:${cell.condBg};`;
+        if (cell.fgColor) style += `color:${cell.fgColor};`;
+        else if (cell.condFg) style += `color:${cell.condFg};`;
+        if (cell.bold) style += `font-weight:700;`;
+        if (cell.italic) style += `font-style:italic;`;
+        if (cell.underline && cell.strikethrough) style += `text-decoration:underline line-through;`;
+        else if (cell.underline) style += `text-decoration:underline;`;
+        else if (cell.strikethrough) style += `text-decoration:line-through;`;
+        if (cell.fontSize && cell.fontSize !== 11) style += `font-size:${cell.fontSize}px;`;
+        if (cell.fontFamily && cell.fontFamily !== "Inter") style += `font-family:'${cell.fontFamily}',var(--font-ui);`;
+      } else {
+        if (s.settings.defaultFontSize && s.settings.defaultFontSize !== 11) style += `font-size:${s.settings.defaultFontSize}px;`;
+        if (s.settings.defaultFont && s.settings.defaultFont !== "Inter") style += `font-family:'${s.settings.defaultFont}',var(--font-ui);`;
+      }
+      const ownSpec = getBorderSpec(r, c);
+      if (ownSpec && ownSpec.bg) style += `background:${ownSpec.bg};`;
+      const rightSpec = getBorderSpec(r, c + 1);
+      const belowSpec = getBorderSpec(r + 1, c);
+      const rightCustom = ownSpec && ownSpec.r ? borderSideColor(ownSpec, "r") : (rightSpec && rightSpec.l ? borderSideColor(rightSpec, "l") : "");
+      const bottomCustom = ownSpec && ownSpec.b ? borderSideColor(ownSpec, "b") : (belowSpec && belowSpec.t ? borderSideColor(belowSpec, "t") : "");
+      if (rightCustom) style += `border-right:1px solid ${rightCustom} !important;`;
+      if (bottomCustom) style += `border-bottom:1px solid ${bottomCustom} !important;`;
+      const prevHidden = r > 0 && hiddenRows.has(r - 1);
+      if ((r === 0 || r === rStart || prevHidden) && ownSpec && ownSpec.t) style += `border-top:1px solid ${borderSideColor(ownSpec, "t")} !important;`;
+      if ((c === 0 || c === cStart) && ownSpec && ownSpec.l) style += `border-left:1px solid ${borderSideColor(ownSpec, "l")} !important;`;
+      if (s.freezeRows > 0 && r === s.freezeRows - 1) style += `border-bottom:2px solid var(--blue);`;
+      if (s.freezeCols > 0 && c === s.freezeCols - 1) style += `border-right:2px solid var(--blue);`;
+
+      const hAlign = cell && cell.hAlign !== "auto" ? cell.hAlign : (cell && (cell.kind === "number" || cell.kind === "array") ? "right" : cell && cell.kind === "bool" ? "center" : "left");
+      let inner = "";
+      if (cell && cell.dataBarPct != null) {
+        const frac = Math.max(0, Math.min(1, Number(cell.dataBarPct) || 0));
+        inner += `<span class="data-bar" style="width:calc((100% - 12px) * ${frac.toFixed(4)});background:${cell.dataBarColor || "#93C5FD"}"></span>`;
+      }
+      if (cell && cell.checkbox != null) {
+        inner += `<div class="cell-inner center"><input type="checkbox" ${cell.checkbox ? "checked" : ""} data-cb-cell="${r}:${c}"></div>`;
+      } else if (cell && cell.sparkline && cell.sparkline.length > 1) {
+        const mn = Math.min(...cell.sparkline), mx = Math.max(...cell.sparkline), sp = Math.max(1e-6, mx - mn);
+        const pts = cell.sparkline.map((v, i) => `${(i / (cell.sparkline.length - 1)) * 74},${15 - ((v - mn) / sp) * 13}`).join(" ");
+        inner += `<div class="cell-inner center"><svg width="78" height="16"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg></div>`;
+      } else {
+        const iconHtml = cell && cell.iconTier != null
+          ? `<span class="cond-arrow ${cell.iconTier > 0 ? "up" : cell.iconTier < 0 ? "down" : "flat"}" aria-hidden="true"></span>`
+          : "";
+        const disp = cell ? esc(cell.display) : "";
+        inner += `<div class="cell-inner ${hAlign}">${iconHtml}<span class="cell-text">${disp}</span></div>`;
+      }
+      if (cell && cell.comment) inner += `<span class="comment-tri" title="${esc(cell.comment)}"></span>`;
+      if (cell && cell.inFilterRow) inner += `<button class="filter-arrow" data-filter-col="${c}" title="${esc(t("filter_col_tip"))}">▾</button>`;
+      if (isAct && state.editing && state.editing.row === r && state.editing.col === c) {
+        inner += `<input id="inline-editor" class="inline-editor" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(state.editing.text)}">`;
+      }
+      if (isAct && !state.editing) inner += `<span class="fill-handle" data-fill-handle="1" title="${esc(t("fill_handle_tip"))}"></span>`;
+      return `<td class="${classes.join(" ")}" data-r="${r}" data-c="${c}"${extraAttrs} style="${style}">${inner}</td>`;
+    };
     for (let r = rStart; r <= rEnd; r++) {
       if (hiddenRows.has(r)) continue;
       const rh = Math.round((s.rowHeights[r] || 20) * scale);
@@ -922,93 +1149,24 @@
       if (s.settings.showHeadings) {
         tbody += `<th class="row-hdr ${isRowAct ? "active" : ""}" data-row-hdr="${r}">${r + 1}</th>`;
       }
-      for (let c = 0; c < numCols; c++) {
-        const cell = map.get(`${r}:${c}`);
-        const isAct = r === s.activeRow && c === s.activeCol;
-        const inSel = r >= s.selR0 && r <= s.selR1 && c >= s.selC0 && c <= s.selC1;
-        const classes = ["cell"];
-        if (inSel && !isAct) classes.push("in-sel");
-        if (inSel && multiSel) {
-          if (r === s.selR0) classes.push("sel-top");
-          if (r === s.selR1) classes.push("sel-bot");
-          if (c === s.selC0) classes.push("sel-left");
-          if (c === s.selC1) classes.push("sel-right");
-        }
-        if (isAct) classes.push("active-cell");
-        for (const rg of hlRanges) {
-          if (r >= rg.r0 && r <= rg.r1 && c >= rg.c0 && c <= rg.c1) {
-            classes.push(`ref-hl-${rg.idx}`);
-          }
-        }
-        if (cell) {
-          if (cell.wrap) classes.push("wrap");
-          if (cell.isError) classes.push("is-error");
-          if (cell.traceRole === "precedent") classes.push("trace-prec");
-          if (cell.traceRole === "dependent") classes.push("trace-dep");
-          if (cell.prStatus) classes.push("pr-cell");
-        }
-        let style = "";
-        if (cell) {
-          if (cell.bgColor) style += `background:${cell.bgColor};`;
-          else if (cell.condBg) style += `background:${cell.condBg};`;
-          if (cell.fgColor) style += `color:${cell.fgColor};`;
-          else if (cell.condFg) style += `color:${cell.condFg};`;
-          if (cell.bold) style += `font-weight:700;`;
-          if (cell.italic) style += `font-style:italic;`;
-          if (cell.underline && cell.strikethrough) style += `text-decoration:underline line-through;`;
-          else if (cell.underline) style += `text-decoration:underline;`;
-          else if (cell.strikethrough) style += `text-decoration:line-through;`;
-          if (cell.fontSize && cell.fontSize !== 11) style += `font-size:${cell.fontSize}px;`;
-          if (cell.fontFamily && cell.fontFamily !== "Inter") style += `font-family:'${cell.fontFamily}',var(--font-ui);`;
-        } else {
-          if (s.settings.defaultFontSize && s.settings.defaultFontSize !== 11) style += `font-size:${s.settings.defaultFontSize}px;`;
-          if (s.settings.defaultFont && s.settings.defaultFont !== "Inter") style += `font-family:'${s.settings.defaultFont}',var(--font-ui);`;
-        }
-        const ownSpec = getBorderSpec(r, c);
-        if (ownSpec && ownSpec.bg) style += `background:${ownSpec.bg};`;
-        const rightSpec = getBorderSpec(r, c + 1);
-        const belowSpec = getBorderSpec(r + 1, c);
-        const rightCustom = ownSpec && ownSpec.r ? borderSideColor(ownSpec, "r") : (rightSpec && rightSpec.l ? borderSideColor(rightSpec, "l") : "");
-        const bottomCustom = ownSpec && ownSpec.b ? borderSideColor(ownSpec, "b") : (belowSpec && belowSpec.t ? borderSideColor(belowSpec, "t") : "");
-        if (rightCustom) style += `border-right:1px solid ${rightCustom} !important;`;
-        if (bottomCustom) style += `border-bottom:1px solid ${bottomCustom} !important;`;
-        const prevHidden = r > 0 && hiddenRows.has(r - 1);
-        if ((r === 0 || r === rStart || prevHidden) && ownSpec && ownSpec.t) style += `border-top:1px solid ${borderSideColor(ownSpec, "t")} !important;`;
-        if (c === 0 && ownSpec && ownSpec.l) style += `border-left:1px solid ${borderSideColor(ownSpec, "l")} !important;`;
-        if (s.freezeRows > 0 && r === s.freezeRows - 1) style += `border-bottom:2px solid var(--blue);`;
-        if (s.freezeCols > 0 && c === s.freezeCols - 1) style += `border-right:2px solid var(--blue);`;
-
-        const hAlign = cell && cell.hAlign !== "auto" ? cell.hAlign : (cell && (cell.kind === "number" || cell.kind === "array") ? "right" : cell && cell.kind === "bool" ? "center" : "left");
-        let inner = "";
-        if (cell && cell.dataBarPct != null) {
-          const frac = Math.max(0, Math.min(1, Number(cell.dataBarPct) || 0));
-          inner += `<span class="data-bar" style="width:calc((100% - 12px) * ${frac.toFixed(4)});background:${cell.dataBarColor || "#93C5FD"}"></span>`;
-        }
-        if (cell && cell.checkbox != null) {
-          inner += `<div class="cell-inner center"><input type="checkbox" ${cell.checkbox ? "checked" : ""} data-cb-cell="${r}:${c}"></div>`;
-        } else if (cell && cell.sparkline && cell.sparkline.length > 1) {
-          const mn = Math.min(...cell.sparkline), mx = Math.max(...cell.sparkline), sp = Math.max(1e-6, mx - mn);
-          const pts = cell.sparkline.map((v, i) => `${(i / (cell.sparkline.length - 1)) * 74},${15 - ((v - mn) / sp) * 13}`).join(" ");
-          inner += `<div class="cell-inner center"><svg width="78" height="16"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg></div>`;
-        } else {
-          const iconHtml = cell && cell.iconTier != null
-            ? `<span class="cond-arrow ${cell.iconTier > 0 ? "up" : cell.iconTier < 0 ? "down" : "flat"}" aria-hidden="true"></span>`
-            : "";
-          const disp = cell ? esc(cell.display) : "";
-          inner += `<div class="cell-inner ${hAlign}">${iconHtml}<span class="cell-text">${disp}</span></div>`;
-        }
-        if (cell && cell.comment) inner += `<span class="comment-tri" title="${esc(cell.comment)}"></span>`;
-        if (cell && cell.inFilterRow) inner += `<button class="filter-arrow" data-filter-col="${c}" title="${esc(t("filter_col_tip"))}">▾</button>`;
-        if (isAct && state.editing && state.editing.row === r && state.editing.col === c) {
-          inner += `<input id="inline-editor" class="inline-editor" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(state.editing.text)}">`;
-        }
-        if (isAct && !state.editing) inner += `<span class="fill-handle" data-fill-handle="1" title="${esc(t("fill_handle_tip"))}"></span>`;
-        tbody += `<td class="${classes.join(" ")}" data-r="${r}" data-c="${c}" style="${style}">${inner}</td>`;
+      let fLeft = s.settings.showHeadings ? 38 : 0;
+      for (let c = 0; c < freezeCols; c++) {
+        tbody += renderCellTd(r, c, fLeft);
+        fLeft += colWArr[c];
+      }
+      if (leftSpacerW > 0) {
+        tbody += `<td aria-hidden="true" style="padding:0;border:none;background:transparent"></td>`;
+      }
+      for (let c = cStart; c <= cEnd; c++) {
+        tbody += renderCellTd(r, c, null);
+      }
+      if (rightSpacerW > 0) {
+        tbody += `<td aria-hidden="true" style="padding:0;border:none;background:transparent"></td>`;
       }
       tbody += `</tr>`;
     }
     if (botSpacerH > 0) {
-      tbody += `<tr style="height:${botSpacerH}px" aria-hidden="true"><td colspan="${numCols + (s.settings.showHeadings ? 1 : 0)}" style="padding:0;border:none;background:transparent"></td></tr>`;
+      tbody += `<tr style="height:${botSpacerH}px" aria-hidden="true"><td colspan="${visColCount}" style="padding:0;border:none;background:transparent"></td></tr>`;
     }
     return tbody;
   }
@@ -1019,12 +1177,15 @@
     const hiddenRows = new Set(s.hiddenRows || []);
     const scale = (s.zoom || 100) / 100;
     const rowH = Math.max(16, Math.round(20 * scale));
-    const overscanRows = 8;
+    const overscanRows = 6;
+    const overscanCols = 3;
     const scrollEl = document.getElementById("grid-scroll");
     const viewH = (scrollEl && scrollEl.clientHeight) || 640;
+    const viewW = (scrollEl && scrollEl.clientWidth) || 1280;
     const scrollTop = scrollEl ? scrollEl.scrollTop : state.gridScrollTop || 0;
+    const scrollLeft = scrollEl ? scrollEl.scrollLeft : state.gridScrollLeft || 0;
     state.gridScrollTop = scrollTop;
-    if (scrollEl) state.gridScrollLeft = scrollEl.scrollLeft;
+    state.gridScrollLeft = scrollLeft;
 
     let maxDataRow = s.activeRow || 0;
     let maxDataCol = s.activeCol || 0;
@@ -1034,38 +1195,33 @@
     }
     const numRows = Math.max(1000, maxDataRow + 50);
     const numCols = Math.max(50, maxDataCol + 8);
-    const rStart = Math.max(0, Math.floor(scrollTop / rowH) - overscanRows);
-    const rEnd = Math.min(numRows - 1, Math.ceil((scrollTop + viewH) / rowH) + overscanRows);
-    state.lastRStart = rStart;
-    state.lastREnd = rEnd;
-    state.virtualMeta = { numRows, numCols, rowH, overscanRows, scale };
+    const freezeCols = Math.max(0, Math.min(s.freezeCols || 0, numCols));
 
     let totalTableW = s.settings.showHeadings ? 38 : 0;
-    let colgroup = s.settings.showHeadings ? `<col style="width:38px">` : "";
-    const colWArr = [];
+    const colWArr = new Array(numCols);
+    const colLeft = new Array(numCols);
+    let xAcc = 0;
     for (let c = 0; c < numCols; c++) {
       const w = Math.round((s.colWidths[c] || 92) * scale);
-      colWArr.push(w);
+      colWArr[c] = w;
+      colLeft[c] = xAcc;
+      xAcc += w;
       totalTableW += w;
-      colgroup += `<col style="width:${w}px;min-width:${w}px">`;
     }
 
-    let thead = "";
-    if (s.settings.showHeadings) {
-      thead = `<tr><th class="grid-corner"></th>`;
-      let leftAcc = 38;
-      for (let c = 0; c < numCols; c++) {
-        const w = colWArr[c];
-        const isAct = c >= s.selC0 && c <= s.selC1;
-        const freezeStyle = c < s.freezeCols ? `style="position:sticky;left:${leftAcc}px;z-index:26;width:${w}px;min-width:${w}px"` : `style="width:${w}px;min-width:${w}px"`;
-        thead += `<th class="col-hdr ${isAct ? "active" : ""}" data-col-hdr="${c}" ${freezeStyle}>${colLetters(c)}<span class="col-resize" data-resize-col="${c}" title="${esc(t("resize_col_tip"))}"></span></th>`;
-        leftAcc += w;
-      }
-      thead += `</tr>`;
-    }
+    const rStart = Math.max(0, Math.floor(scrollTop / rowH) - overscanRows);
+    const rEnd = Math.min(numRows - 1, Math.ceil((scrollTop + viewH) / rowH) + overscanRows);
+    const cw = computeColWindow(scrollLeft, viewW, colLeft, colWArr, numCols, freezeCols, overscanCols);
+    state.lastRStart = rStart;
+    state.lastREnd = rEnd;
+    state.lastCStart = cw.cStart;
+    state.lastCEnd = cw.cEnd;
+    state.virtualMeta = { numRows, numCols, rowH, overscanRows, overscanCols, freezeCols, colWArr, colLeft, scale };
 
+    const colgroup = buildGridColgroupHtml(s.settings.showHeadings, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
+    const thead = buildGridTheadHtml(s, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
     const hlRanges = extractFormulaRefRanges(activeFormulaHighlightText());
-    const tbody = buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, scale, hlRanges);
+    const tbody = buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cw.cStart, cw.cEnd, freezeCols, colWArr, cw.leftSpacerW, cw.rightSpacerW, scale, hlRanges);
 
     const dark = document.documentElement.classList.contains("dark");
     const CHART_TYPES = [
@@ -1097,7 +1253,7 @@
     const drawActive = state.tab === "Draw" && (s.drawTool === "pen" || s.drawTool === "highlighter");
 
     return `<div class="grid-container" id="grid-scroll">
-      <table class="grid-table ${s.settings.showGridlines ? "" : "no-gridlines"}" style="width:${totalTableW}px;min-width:${totalTableW}px"><colgroup>${colgroup}</colgroup><thead>${thead}</thead><tbody id="grid-tbody">${tbody}</tbody></table>
+      <table class="grid-table ${s.settings.showGridlines ? "" : "no-gridlines"}" style="width:${totalTableW}px;min-width:${totalTableW}px"><colgroup id="grid-colgroup">${colgroup}</colgroup><thead id="grid-thead">${thead}</thead><tbody id="grid-tbody">${tbody}</tbody></table>
       <svg class="trace-overlay" id="trace-overlay"></svg>
       ${charts}
       <svg class="draw-overlay ${drawActive ? "active" : ""}" id="draw-overlay">${strokes}</svg>
@@ -1329,6 +1485,7 @@
       <div class="ctx-menu">
         <button class="ctx-item" data-cmd="home.cut" data-close-ctx="1"><span>${esc(t("ctx_cut"))}</span><span class="k">Ctrl+X</span></button>
         <button class="ctx-item" data-cmd="home.copy" data-close-ctx="1"><span>${esc(t("ctx_copy"))}</span><span class="k">Ctrl+C</span></button>
+        <button class="ctx-item" data-cmd="home.paste" data-close-ctx="1"><span>${esc(t("paste"))}</span><span class="k">Ctrl+V</span></button>
         <button class="ctx-item" data-open-modal="paste_special" data-close-ctx="1"><span>${esc(t("ctx_paste_spec"))}</span><span class="k">›</span></button>
         <div class="ctx-sep"></div>
         <button class="ctx-item" data-cmd="home.insert_row" data-close-ctx="1"><span>${esc(t("ctx_insert_row"))}</span></button>
@@ -1771,105 +1928,17 @@
     };
 
     function bindGridCellHandlers() {
-      // Grid interactions (click, mouse-drag range selection, double-click edit, context menu)
-      document.querySelectorAll("td.cell").forEach((td) => {
-        const r = Number(td.dataset.r), c = Number(td.dataset.c);
-        td.onmousedown = (e) => {
-          if (e.button !== 0) return;
-          if (e.target.closest("[data-filter-col]") || e.target.closest("[data-cb-cell]") || e.target.closest("#inline-editor") || e.target.closest("[data-fill-handle]")) return;
-          state.ctxMenu = null; state.colorPop = null; state.filterPop = null; state.borderPop = null; state.sheetListOpen = false;
-          if (e.shiftKey) {
-            runCmd("cell.select", { row: state.snap.activeRow, col: state.snap.activeCol, rowEnd: r, colEnd: c }, { silent: true });
-          } else {
-            // Clicking another cell while editing commits the current edit first.
-            if (state.editing && (state.editing.row !== r || state.editing.col !== c)) {
-              commitInlineEdit(null, false);
-            }
-            state.tabAnchorCol = null;
-            state.draggingSel = { r0: r, c0: c, r1: r, c1: c };
-            optimisticActive(r, c);
-          }
-        };
-        td.onmouseenter = () => {
-          if (!state.draggingSel) return;
-          state.draggingSel.r1 = r;
-          state.draggingSel.c1 = c;
-          const sr0 = Math.min(state.draggingSel.r0, r), sr1 = Math.max(state.draggingSel.r0, r);
-          const sc0 = Math.min(state.draggingSel.c0, c), sc1 = Math.max(state.draggingSel.c0, c);
-          document.querySelectorAll("td.cell").forEach((el) => {
-            const er = Number(el.dataset.r), ec = Number(el.dataset.c);
-            const inside = er >= sr0 && er <= sr1 && ec >= sc0 && ec <= sc1;
-            el.classList.toggle("in-sel", inside && !(er === state.draggingSel.r0 && ec === state.draggingSel.c0));
-            el.classList.toggle("sel-top", inside && er === sr0);
-            el.classList.toggle("sel-bot", inside && er === sr1);
-            el.classList.toggle("sel-left", inside && ec === sc0);
-            el.classList.toggle("sel-right", inside && ec === sc1);
-          });
-        };
-        td.onclick = (e) => {
-          if (e.target.closest("[data-filter-col]") || e.target.closest("[data-cb-cell]") || e.target.closest("#inline-editor") || e.target.closest("[data-fill-handle]")) return;
-          if (state.draggingSel && (state.draggingSel.r0 !== state.draggingSel.r1 || state.draggingSel.c0 !== state.draggingSel.c1)) return;
-          if (e.shiftKey || e.detail > 1) return; // second click of a double-click belongs to dblclick
-          if (!(state.editing && state.editing.row === r && state.editing.col === c)) {
-            if (state.editing) commitInlineEdit(null, false);
-            else state.editing = null;
-          }
-          optimisticActive(r, c);
-          runCmd("cell.select", { row: r, col: c }, { silent: true });
-        };
-        td.ondblclick = () => {
-          if (state.editing) commitInlineEdit(null, false);
-          const cell = state.snap.cells.find((x) => x.row === r && x.col === c);
-          optimisticActive(r, c);
-          state.tabAnchorCol = null;
-          state.editing = { row: r, col: c, text: cell ? cell.raw : "" };
-          cancelFnAc();
-          render();
-          const ed = q("inline-editor");
-          if (ed) {
-            ed.focus();
-            ed.setSelectionRange(ed.value.length, ed.value.length);
-            updateRefHighlightsOnGrid(ed.value);
-          }
-        };
-        td.oncontextmenu = (e) => {
-          e.preventDefault();
-          const snap = state.snap;
-          // Right-click inside the current selection keeps the whole range
-          // selected so menu/ribbon actions apply to every selected cell.
-          const insideSel = snap && r >= snap.selR0 && r <= snap.selR1 && c >= snap.selC0 && c <= snap.selC1;
-          if (insideSel) {
-            state.ctxMenu = { x: e.clientX, y: e.clientY };
-            render();
-            return;
-          }
-          optimisticActive(r, c);
-          runCmd("cell.select", { row: r, col: c }, { silent: true }).then(() => {
-            state.ctxMenu = { x: e.clientX, y: e.clientY };
-            render();
-          });
-        };
-      });
-
-      document.querySelectorAll("[data-cb-cell]").forEach((cb) => {
-        cb.onchange = () => {
-          const [r, c] = cb.dataset.cbCell.split(":").map(Number);
-          runCmd("cell.toggle_checkbox", { row: r, col: c });
-        };
-      });
-
-      document.querySelectorAll("[data-filter-col]").forEach((el) => {
-        el.onclick = (e) => {
-          e.stopPropagation();
-          const r = el.getBoundingClientRect();
-          state.borderPop = null;
-          state.filterPop = { col: Number(el.dataset.filterCol), x: r.left, y: r.bottom + 2 };
-          render();
-        };
-      });
-
-      document.querySelectorAll("[data-fill-handle]").forEach((fh) => {
-        fh.onmousedown = (e) => {
+      const tbodyEl = document.getElementById("grid-tbody");
+      if (!tbodyEl || tbodyEl.dataset.delegated === "1") return;
+      tbodyEl.dataset.delegated = "1";
+      const cellFromEvent = (e) => {
+        const td = e.target && e.target.closest ? e.target.closest("td.cell") : null;
+        if (!td || !tbodyEl.contains(td)) return null;
+        return { td, r: Number(td.dataset.r), c: Number(td.dataset.c) };
+      };
+      tbodyEl.addEventListener("mousedown", (e) => {
+        const fh = e.target && e.target.closest ? e.target.closest("[data-fill-handle]") : null;
+        if (fh) {
           e.stopPropagation();
           e.preventDefault();
           const sr0 = state.snap.selR0, sc0 = state.snap.selC0;
@@ -1881,7 +1950,7 @@
             if (!td) return;
             tr1 = Math.max(sr1, Number(td.dataset.r));
             tc1 = Math.max(sc1, Number(td.dataset.c));
-            document.querySelectorAll("td.cell").forEach((cell) => {
+            tbodyEl.querySelectorAll("td.cell").forEach((cell) => {
               const cr = Number(cell.dataset.r), cc = Number(cell.dataset.c);
               const inPreview = cr >= sr0 && cr <= tr1 && cc >= sc0 && cc <= tc1;
               cell.classList.toggle("fill-preview", inPreview && (cr > sr1 || cc > sc1));
@@ -1890,14 +1959,121 @@
           const up = () => {
             window.removeEventListener("mousemove", mv);
             window.removeEventListener("mouseup", up);
-            document.querySelectorAll("td.cell.fill-preview").forEach((c) => c.classList.remove("fill-preview"));
+            tbodyEl.querySelectorAll("td.cell.fill-preview").forEach((c) => c.classList.remove("fill-preview"));
             if (tr1 > sr1 || tc1 > sc1) {
               runCmd("home.fill_series", { sr0, sc0, sr1, sc1, tr1, tc1 });
             }
           };
           window.addEventListener("mousemove", mv);
           window.addEventListener("mouseup", up);
-        };
+          return;
+        }
+        if (e.button !== 0) return;
+        if (e.target.closest("[data-filter-col]") || e.target.closest("[data-cb-cell]") || e.target.closest("#inline-editor")) return;
+        const hit = cellFromEvent(e);
+        if (!hit) return;
+        const { r, c } = hit;
+        state.ctxMenu = null; state.colorPop = null; state.filterPop = null; state.borderPop = null; state.sheetListOpen = false;
+        if (e.shiftKey) {
+          runCmd("cell.select", { row: state.snap.activeRow, col: state.snap.activeCol, rowEnd: r, colEnd: c }, { silent: true });
+        } else {
+          if (state.editing && (state.editing.row !== r || state.editing.col !== c)) {
+            commitInlineEdit(null, false);
+          }
+          state.tabAnchorCol = null;
+          state.draggingSel = { r0: r, c0: c, r1: r, c1: c };
+          optimisticActive(r, c);
+        }
+      });
+      tbodyEl.addEventListener("mouseover", (e) => {
+        if (!state.draggingSel) return;
+        const hit = cellFromEvent(e);
+        if (!hit) return;
+        const { r, c } = hit;
+        if (state.draggingSel.r1 === r && state.draggingSel.c1 === c) return;
+        state.draggingSel.r1 = r;
+        state.draggingSel.c1 = c;
+        const sr0 = Math.min(state.draggingSel.r0, r), sr1 = Math.max(state.draggingSel.r0, r);
+        const sc0 = Math.min(state.draggingSel.c0, c), sc1 = Math.max(state.draggingSel.c0, c);
+        tbodyEl.querySelectorAll("td.cell").forEach((el) => {
+          const er = Number(el.dataset.r), ec = Number(el.dataset.c);
+          const inside = er >= sr0 && er <= sr1 && ec >= sc0 && ec <= sc1;
+          el.classList.toggle("in-sel", inside && !(er === state.draggingSel.r0 && ec === state.draggingSel.c0));
+          el.classList.toggle("sel-top", inside && er === sr0);
+          el.classList.toggle("sel-bot", inside && er === sr1);
+          el.classList.toggle("sel-left", inside && ec === sc0);
+          el.classList.toggle("sel-right", inside && ec === sc1);
+        });
+      });
+      tbodyEl.addEventListener("click", (e) => {
+        const fa = e.target && e.target.closest ? e.target.closest("[data-filter-col]") : null;
+        if (fa) {
+          e.stopPropagation();
+          const rect = fa.getBoundingClientRect();
+          state.borderPop = null;
+          state.filterPop = { col: Number(fa.dataset.filterCol), x: rect.left, y: rect.bottom + 2 };
+          render();
+          return;
+        }
+        if (e.target.closest("[data-cb-cell]") || e.target.closest("#inline-editor") || e.target.closest("[data-fill-handle]")) return;
+        const hit = cellFromEvent(e);
+        if (!hit) return;
+        const { r, c } = hit;
+        if (state.draggingSel && (state.draggingSel.r0 !== state.draggingSel.r1 || state.draggingSel.c0 !== state.draggingSel.c1)) return;
+        if (e.shiftKey || e.detail > 1) return;
+        if (!(state.editing && state.editing.row === r && state.editing.col === c)) {
+          if (state.editing) commitInlineEdit(null, false);
+          else state.editing = null;
+        }
+        optimisticActive(r, c);
+        runCmd("cell.select", { row: r, col: c }, { silent: true });
+      });
+      tbodyEl.addEventListener("dblclick", (e) => {
+        const hit = cellFromEvent(e);
+        if (!hit) return;
+        const { r, c } = hit;
+        if (state.editing) commitInlineEdit(null, false);
+        const cell = state.snap.cells.find((x) => x.row === r && x.col === c);
+        if (cell && cell.spillOrigin) {
+          optimisticActive(r, c);
+          showToast(`Spilled from ${cell.spillOrigin} (read-only)`);
+          return;
+        }
+        optimisticActive(r, c);
+        state.tabAnchorCol = null;
+        state.editing = { row: r, col: c, text: cell ? cell.raw : "" };
+        cancelFnAc();
+        render();
+        const ed = q("inline-editor");
+        if (ed) {
+          ed.focus();
+          ed.setSelectionRange(ed.value.length, ed.value.length);
+          updateRefHighlightsOnGrid(ed.value);
+        }
+      });
+      tbodyEl.addEventListener("contextmenu", (e) => {
+        const hit = cellFromEvent(e);
+        if (!hit) return;
+        const { r, c } = hit;
+        e.preventDefault();
+        const snap = state.snap;
+        const insideSel = snap && r >= snap.selR0 && r <= snap.selR1 && c >= snap.selC0 && c <= snap.selC1;
+        if (insideSel) {
+          state.ctxMenu = { x: e.clientX, y: e.clientY };
+          render();
+          return;
+        }
+        optimisticActive(r, c);
+        runCmd("cell.select", { row: r, col: c }, { silent: true }).then(() => {
+          state.ctxMenu = { x: e.clientX, y: e.clientY };
+          render();
+        });
+      });
+      tbodyEl.addEventListener("change", (e) => {
+        const cb = e.target && e.target.closest ? e.target.closest("[data-cb-cell]") : null;
+        if (!cb) return;
+        const [r, c] = cb.dataset.cbCell.split(":").map(Number);
+        runCmd("cell.toggle_checkbox", { row: r, col: c });
       });
     }
     bindGridCellHandlers();
@@ -2169,20 +2345,31 @@
             scrollRaf = 0;
             const vm = state.virtualMeta;
             const viewH = gs.clientHeight || 640;
+            const viewW = gs.clientWidth || 1280;
             const newStart = Math.max(0, Math.floor(gs.scrollTop / vm.rowH) - vm.overscanRows);
             const newEnd = Math.min(vm.numRows - 1, Math.ceil((gs.scrollTop + viewH) / vm.rowH) + vm.overscanRows);
-            if (Math.abs(newStart - state.lastRStart) >= 2 || Math.abs(newEnd - state.lastREnd) >= 2) {
+            const cw = computeColWindow(gs.scrollLeft, viewW, vm.colLeft, vm.colWArr, vm.numCols, vm.freezeCols, vm.overscanCols);
+            const rowMoved = Math.abs(newStart - state.lastRStart) >= 2 || Math.abs(newEnd - state.lastREnd) >= 2;
+            const colMoved = cw.cStart !== state.lastCStart || cw.cEnd !== state.lastCEnd;
+            if (rowMoved || colMoved) {
+              const s = state.snap;
+              state.lastRStart = newStart;
+              state.lastREnd = newEnd;
+              state.lastCStart = cw.cStart;
+              state.lastCEnd = cw.cEnd;
+              if (colMoved) {
+                const colgroupEl = document.getElementById("grid-colgroup");
+                const theadEl = document.getElementById("grid-thead");
+                if (colgroupEl) colgroupEl.innerHTML = buildGridColgroupHtml(s.settings.showHeadings, vm.freezeCols, vm.colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
+                if (theadEl) theadEl.innerHTML = buildGridTheadHtml(s, vm.freezeCols, vm.colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
+              }
               const tbodyEl = document.getElementById("grid-tbody");
               if (tbodyEl) {
-                state.lastRStart = newStart;
-                state.lastREnd = newEnd;
-                const s = state.snap;
                 const map = cellMap();
                 const hiddenRows = new Set(s.hiddenRows || []);
                 const hlRanges = extractFormulaRefRanges(activeFormulaHighlightText());
-                tbodyEl.innerHTML = buildGridRowsHtml(s, map, hiddenRows, vm.numRows, vm.numCols, newStart, newEnd, vm.scale, hlRanges);
-                bindGridCellHandlers();
-                drawTraceArrows();
+                tbodyEl.innerHTML = buildGridRowsHtml(s, map, hiddenRows, vm.numRows, vm.numCols, newStart, newEnd, cw.cStart, cw.cEnd, vm.freezeCols, vm.colWArr, cw.leftSpacerW, cw.rightSpacerW, vm.scale, hlRanges);
+                if (s.traceMode && s.traceMode !== "none") drawTraceArrows();
               }
             }
           });
@@ -2488,12 +2675,16 @@
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
       e.preventDefault();
       state.copyRange = { sheet: state.snap.activeSheet, r0: state.snap.selR0, c0: state.snap.selC0, r1: state.snap.selR1, c1: state.snap.selC1 };
+      const syncTsv = buildSelectionTsv();
+      if (syncTsv) { state.lastCopyTsv = normalizeTsv(syncTsv); writeOsClipboard(syncTsv); }
       runCmd("home.copy", {});
       return;
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "x") {
       e.preventDefault();
       state.copyRange = { sheet: state.snap.activeSheet, r0: state.snap.selR0, c0: state.snap.selC0, r1: state.snap.selR1, c1: state.snap.selC1 };
+      const syncTsv = buildSelectionTsv();
+      if (syncTsv) { state.lastCopyTsv = normalizeTsv(syncTsv); writeOsClipboard(syncTsv); }
       runCmd("home.cut", {});
       return;
     }
@@ -2509,6 +2700,7 @@
     if (e.key === "F2") {
       e.preventDefault();
       const ac = activeCell();
+      if (ac && ac.spillOrigin) { showToast(`Spilled from ${ac.spillOrigin} (read-only)`); return; }
       state.tabAnchorCol = null;
       state.editing = { row: state.snap.activeRow, col: state.snap.activeCol, text: ac ? ac.raw : "" };
       cancelFnAc();
@@ -2566,6 +2758,8 @@
         }
         return;
       }
+      const ac = activeCell();
+      if (ac && ac.spillOrigin) { showToast(`Spilled from ${ac.spillOrigin} (read-only)`); return; }
       state.tabAnchorCol = null;
       state.editing = { row: state.snap.activeRow, col: state.snap.activeCol, text: e.key };
       cancelFnAc();
@@ -2577,6 +2771,18 @@
         updateFnAutocomplete(ed, ed.value);
         updateRefHighlightsOnGrid(ed.value);
       }
+    }
+  });
+
+  window.addEventListener("paste", (e) => {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (state.backstage || state.modal) return;
+    const text = e.clipboardData && e.clipboardData.getData("text/plain");
+    if (text != null && text !== "") {
+      e.preventDefault();
+      state.copyRange = null;
+      runCmd("home.paste", { externalText: text });
     }
   });
 

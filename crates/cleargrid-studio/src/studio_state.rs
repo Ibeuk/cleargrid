@@ -199,6 +199,7 @@ pub struct StudioState {
     pub active_sheet: String,
     pub extras: BTreeMap<String, SheetExtra>,
     pub calc_cache: BTreeMap<String, BTreeMap<(u32, u32), CellValue>>,
+    pub spill_origins: BTreeMap<String, BTreeMap<(u32, u32), (u32, u32)>>,
     pub named_ranges: Vec<NamedRangeDto>,
     pub active_row: u32,
     pub active_col: u32,
@@ -213,6 +214,7 @@ pub struct StudioState {
     pub clipboard: Vec<ClipboardCell>,
     pub clip_origin: (u32, u32),
     pub clip_is_cut: bool,
+    pub clip_tsv: String,
     pub format_painter: Option<CellMeta>,
     pub pr_branch: Option<PrBranchInternal>,
     pub pivot: PivotConfigDto,
@@ -359,6 +361,7 @@ impl StudioState {
             active_sheet: "Sales".to_owned(),
             extras: BTreeMap::new(),
             calc_cache: BTreeMap::new(),
+            spill_origins: BTreeMap::new(),
             named_ranges: vec![
                 NamedRangeDto {
                     name: "Q4_Plan".to_owned(),
@@ -386,6 +389,7 @@ impl StudioState {
             clipboard: Vec::new(),
             clip_origin: (0, 0),
             clip_is_cut: false,
+            clip_tsv: String::new(),
             format_painter: None,
             pr_branch: None,
             pivot: PivotConfigDto {
@@ -715,8 +719,9 @@ impl StudioState {
             next_cache.insert(name.clone(), m);
         }
         self.calc_cache = next_cache;
+        self.spill_origins.clear();
 
-        // Multi-pass evaluation for inter-sheet and chained formulas
+        // Multi-pass evaluation for inter-sheet, chained, and spilled formulas
         let mut timings: BTreeMap<String, BTreeMap<(u32, u32), u64>> = BTreeMap::new();
         let active_t0 = Instant::now();
         for pass in 0..4 {
@@ -747,7 +752,8 @@ impl StudioState {
                     }
                 }
             }
-            if !changed && pass >= 1 {
+            let spill_changed = self.expand_spills();
+            if !changed && !spill_changed && pass >= 1 {
                 for name in &self.sheets_order {
                     if let Some(ex) = self.extras.get(name) {
                         let tm = timings.entry(name.clone()).or_default();
@@ -767,6 +773,126 @@ impl StudioState {
                 ex.eval_us = tm;
             }
         }
+    }
+
+    fn expand_spills(&mut self) -> bool {
+        let mut changed = false;
+        let mut new_origins: BTreeMap<String, BTreeMap<(u32, u32), (u32, u32)>> = BTreeMap::new();
+        for name in &self.sheets_order.clone() {
+            let arrays: Vec<((u32, u32), usize, usize, Vec<CellValue>)> = self
+                .calc_cache
+                .get(name)
+                .map(|m| {
+                    m.iter()
+                        .filter_map(|(&rc, v)| match v {
+                            CellValue::Array { rows, cols, values } => {
+                                Some((rc, *rows, *cols, values.clone()))
+                            }
+                            _ => None,
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+
+            if arrays.is_empty() {
+                if let Some(prev) = self.spill_origins.get(name) {
+                    if !prev.is_empty() {
+                        // Clean up any stale spilled values that aren't backed by raw_cells
+                        if let Some(ex) = self.extras.get(name) {
+                            if let Some(cache) = self.calc_cache.get_mut(name) {
+                                for &child_rc in prev.keys() {
+                                    if !ex.raw_cells.contains_key(&child_rc) {
+                                        cache.remove(&child_rc);
+                                    }
+                                }
+                            }
+                        }
+                        changed = true;
+                    }
+                }
+                continue;
+            }
+
+            let mut sheet_spills: BTreeMap<(u32, u32), (u32, u32)> = BTreeMap::new();
+            let raw_cells = self.extras.get(name).map(|e| &e.raw_cells);
+            let cache = self.calc_cache.entry(name.clone()).or_default();
+
+            // Clear stale previous spill children not backed by raw_cells
+            if let Some(prev) = self.spill_origins.get(name) {
+                for &child_rc in prev.keys() {
+                    if raw_cells.map(|r| !r.contains_key(&child_rc)).unwrap_or(true) {
+                        cache.remove(&child_rc);
+                    }
+                }
+            }
+
+            for ((r0, c0), rows, cols, values) in arrays {
+                if rows == 0 || cols == 0 || values.is_empty() {
+                    cache.insert((r0, c0), CellValue::Error(CellError::Calc));
+                    changed = true;
+                    continue;
+                }
+                if rows == 1 && cols == 1 {
+                    let single = values.into_iter().next().unwrap_or(CellValue::Empty);
+                    cache.insert((r0, c0), single);
+                    continue;
+                }
+                let mut blocked = false;
+                for dr in 0..rows {
+                    for dc in 0..cols {
+                        if dr == 0 && dc == 0 {
+                            continue;
+                        }
+                        let tr = r0.saturating_add(dr as u32);
+                        let tc = c0.saturating_add(dc as u32);
+                        let occupied_raw = raw_cells
+                            .and_then(|rc| rc.get(&(tr, tc)))
+                            .map(|s| !s.is_empty())
+                            .unwrap_or(false);
+                        if occupied_raw || sheet_spills.contains_key(&(tr, tc)) {
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    if blocked {
+                        break;
+                    }
+                }
+                if blocked {
+                    cache.insert((r0, c0), CellValue::Error(CellError::Spill));
+                    changed = true;
+                } else {
+                    let anchor_val = values.first().cloned().unwrap_or(CellValue::Empty);
+                    cache.insert((r0, c0), anchor_val);
+                    for dr in 0..rows {
+                        for dc in 0..cols {
+                            if dr == 0 && dc == 0 {
+                                continue;
+                            }
+                            let tr = r0.saturating_add(dr as u32);
+                            let tc = c0.saturating_add(dc as u32);
+                            let v = values
+                                .get(dr * cols + dc)
+                                .cloned()
+                                .unwrap_or(CellValue::Empty);
+                            if cache.get(&(tr, tc)) != Some(&v) {
+                                changed = true;
+                            }
+                            cache.insert((tr, tc), v);
+                            sheet_spills.insert((tr, tc), (r0, c0));
+                        }
+                    }
+                }
+            }
+            if !sheet_spills.is_empty() {
+                new_origins.insert(name.clone(), sheet_spills);
+            }
+        }
+        if new_origins != self.spill_origins {
+            changed = true;
+        }
+        self.spill_origins = new_origins;
+        changed
     }
 
     fn eval_subtotal_respecting_hidden(&self, sheet_idx: usize, formula: &str) -> Option<CellValue> {
@@ -835,7 +961,12 @@ impl StudioState {
             .and_then(|e| e.raw_cells.get(&rc))
             .map(String::as_str)
             .unwrap_or("");
-        if raw.is_empty() {
+        let spill_origin = self
+            .spill_origins
+            .get(sheet)
+            .and_then(|m| m.get(&rc))
+            .copied();
+        if raw.is_empty() && spill_origin.is_none() {
             return (String::new(), "empty".to_owned(), false, false);
         }
         let is_formula = raw.starts_with('=');
@@ -848,7 +979,10 @@ impl StudioState {
             .and_then(|m| m.get(&rc))
             .cloned()
             .unwrap_or_else(|| parse_raw_to_cell_value(raw));
-        let meta = self.extras.get(sheet).and_then(|e| e.meta.get(&rc));
+        let meta = self
+            .extras
+            .get(sheet)
+            .and_then(|e| e.meta.get(&rc).or_else(|| spill_origin.and_then(|o| e.meta.get(&o))));
         let fmt = meta.map(|m| m.num_fmt.as_str()).unwrap_or("general");
         let custom = meta.map(|m| m.custom_fmt.as_str()).unwrap_or("");
         match val {
@@ -1289,9 +1423,12 @@ impl StudioState {
             }
         }
 
+        let spill_map = self.spill_origins.get(&sheet_name);
         let mut cells = Vec::new();
         let mut seen: BTreeSet<(u32, u32)> = BTreeSet::new();
-        for &rc in ex.raw_cells.keys().chain(ex.meta.keys()) {
+        let empty_spill: BTreeMap<(u32, u32), (u32, u32)> = BTreeMap::new();
+        let spill_iter = spill_map.unwrap_or(&empty_spill);
+        for &rc in ex.raw_cells.keys().chain(ex.meta.keys()).chain(spill_iter.keys()) {
             if !seen.insert(rc) {
                 continue;
             }
@@ -1418,6 +1555,7 @@ impl StudioState {
                 pr_status: pr_map.get(&addr).cloned(),
                 eval_us: ex.eval_us.get(&rc).copied(),
                 has_risk: risk_map.get(&addr).cloned(),
+                spill_origin: spill_iter.get(&rc).map(|&(or, oc)| addr_a1(or, oc)),
             });
         }
 
@@ -1501,6 +1639,11 @@ impl StudioState {
             .raw_cells
             .get(&(self.active_row, self.active_col))
             .cloned()
+            .or_else(|| {
+                spill_iter
+                    .get(&(self.active_row, self.active_col))
+                    .and_then(|o| ex.raw_cells.get(o).cloned())
+            })
             .unwrap_or_default();
         let (active_display, _, _, _) = self.format_display(&sheet_name, (self.active_row, self.active_col));
 
@@ -1785,38 +1928,87 @@ impl StudioState {
                     self.push_undo();
                 }
                 let mut buf = Vec::new();
+                let mut tsv_lines = Vec::new();
                 let sheet = self.active_sheet.clone();
                 for r in r0..=r1 {
+                    let mut row_cols = Vec::new();
                     for c in c0..=c1 {
                         let raw = self.extras.get(&sheet).and_then(|e| e.raw_cells.get(&(r, c))).cloned().unwrap_or_default();
                         let (display, _, _, _) = self.format_display(&sheet, (r, c));
                         let meta = self.extras.get(&sheet).and_then(|e| e.meta.get(&(r, c))).cloned().unwrap_or_default();
+                        row_cols.push(display.replace(['\t', '\r', '\n'], " "));
                         buf.push(ClipboardCell { dr: r - r0, dc: c - c0, raw, display, meta });
                         if is_cut {
                             self.active_extra_mut().raw_cells.remove(&(r, c));
                         }
                     }
+                    tsv_lines.push(row_cols.join("\t"));
                 }
+                let tsv = tsv_lines.join("\n");
                 self.clipboard = buf;
                 self.clip_origin = (r0, c0);
                 self.clip_is_cut = is_cut;
+                self.clip_tsv = tsv.clone();
                 if is_cut {
                     self.dirty = true;
                     self.recalc_all();
                 }
                 msg = format!("{} {}", if is_cut { "Cut" } else { "Copied" }, range_a1(r0, c0, r1, c1));
+                return Ok(CommandResultDto {
+                    ok: true,
+                    message: msg,
+                    snapshot: self.snapshot(),
+                    data: Some(json!({ "tsv": tsv })),
+                });
             }
             "home.paste" | "home.paste_values" | "home.paste_formulas" | "home.paste_format" | "home.paste_transpose" => {
+                let (tr, tc) = (self.active_row, self.active_col);
+                let skip_blanks = payload.get("skipBlanks").and_then(Value::as_bool).unwrap_or(false);
+                let mode = payload.get("mode").and_then(Value::as_str).unwrap_or(cmd);
+                let transpose = mode == "home.paste_transpose" || mode == "transpose" || payload.get("transpose").and_then(Value::as_bool).unwrap_or(false);
+                if let Some(ext_raw) = payload.get("externalText").and_then(Value::as_str) {
+                    let norm = ext_raw.replace("\r\n", "\n").replace('\r', "\n");
+                    let norm = norm.strip_suffix('\n').unwrap_or(&norm);
+                    let use_internal = !self.clipboard.is_empty() && norm == self.clip_tsv;
+                    if !use_internal && !norm.is_empty() {
+                        self.push_undo();
+                        let rows = parse_delimited(norm, '\t');
+                        let mut pasted_cells = 0usize;
+                        for (dr, cols) in rows.iter().enumerate() {
+                            for (dc, val) in cols.iter().enumerate() {
+                                if skip_blanks && val.is_empty() {
+                                    continue;
+                                }
+                                let (nr, nc) = if transpose {
+                                    (tr + dc as u32, tc + dr as u32)
+                                } else {
+                                    (tr + dr as u32, tc + dc as u32)
+                                };
+                                if val.is_empty() {
+                                    self.active_extra_mut().raw_cells.remove(&(nr, nc));
+                                } else {
+                                    self.active_extra_mut().raw_cells.insert((nr, nc), val.clone());
+                                }
+                                pasted_cells += 1;
+                            }
+                        }
+                        self.clip_is_cut = false;
+                        self.dirty = true;
+                        self.recalc_all();
+                        return Ok(CommandResultDto {
+                            ok: true,
+                            message: format!("Pasted {} cell(s) from OS clipboard at {}", pasted_cells, addr_a1(tr, tc)),
+                            snapshot: self.snapshot(),
+                            data: None,
+                        });
+                    }
+                }
                 if self.clipboard.is_empty() {
                     return Ok(CommandResultDto { ok: true, message: "Clipboard is empty".to_owned(), snapshot: self.snapshot(), data: None });
                 }
                 self.push_undo();
-                let (tr, tc) = (self.active_row, self.active_col);
                 let drow = tr as i64 - self.clip_origin.0 as i64;
                 let dcol = tc as i64 - self.clip_origin.1 as i64;
-                let skip_blanks = payload.get("skipBlanks").and_then(Value::as_bool).unwrap_or(false);
-                let mode = payload.get("mode").and_then(Value::as_str).unwrap_or(cmd);
-                let transpose = mode == "home.paste_transpose" || mode == "transpose" || payload.get("transpose").and_then(Value::as_bool).unwrap_or(false);
                 let items = self.clipboard.clone();
                 let is_cut = self.clip_is_cut;
                 for item in &items {

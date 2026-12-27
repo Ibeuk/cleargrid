@@ -146,6 +146,47 @@ mod tests {
     }
 
     #[test]
+    fn dynamic_array_spills_and_blocks_with_spill_error() {
+        let mut st = StudioState::new_demo();
+        st.dispatch("cell.set", json!({ "row": 15, "col": 0, "value": "=SEQUENCE(3,2)" })).unwrap();
+        let snap = st.snapshot();
+        let find_cell = |r: u32, c: u32| snap.cells.iter().find(|x| x.row == r && x.col == c).unwrap();
+        assert_eq!(find_cell(15, 0).display, "1");
+        assert_eq!(find_cell(15, 0).spill_origin, None);
+        assert_eq!(find_cell(15, 1).display, "2");
+        assert_eq!(find_cell(15, 1).spill_origin.as_deref(), Some("A16"));
+        assert_eq!(find_cell(16, 0).display, "3");
+        assert_eq!(find_cell(16, 1).display, "4");
+        assert_eq!(find_cell(17, 0).display, "5");
+        assert_eq!(find_cell(17, 1).display, "6");
+
+        // Block one cell inside the spill region -> anchor shows #SPILL! and children vanish
+        st.dispatch("cell.set", json!({ "row": 16, "col": 1, "value": "BLOCK" })).unwrap();
+        let snap2 = st.snapshot();
+        let anchor = snap2.cells.iter().find(|x| x.row == 15 && x.col == 0).unwrap();
+        assert_eq!(anchor.display, "#SPILL!");
+        assert!(anchor.is_error);
+        assert!(snap2.cells.iter().find(|x| x.row == 15 && x.col == 1).is_none());
+    }
+
+    #[test]
+    fn clipboard_exports_tsv_and_parses_external_tsv() {
+        let mut st = StudioState::new_demo();
+        st.dispatch("cell.select", json!({ "row": 0, "col": 0, "rowEnd": 1, "colEnd": 1 })).unwrap();
+        let copied = st.dispatch("home.copy", json!({})).unwrap();
+        let tsv = copied.data.as_ref().and_then(|d| d.get("tsv")).and_then(|v| v.as_str()).unwrap();
+        assert!(tsv.contains("Segment\tPlan ($K)"));
+        assert!(tsv.contains("Enterprise\t$100.00"));
+
+        st.dispatch("cell.select", json!({ "row": 20, "col": 0 })).unwrap();
+        st.dispatch("home.paste", json!({ "externalText": "X1\t10\r\nX2\t20\n" })).unwrap();
+        assert_eq!(st.active_extra().raw_cells.get(&(20, 0)).map(String::as_str), Some("X1"));
+        assert_eq!(st.active_extra().raw_cells.get(&(20, 1)).map(String::as_str), Some("10"));
+        assert_eq!(st.active_extra().raw_cells.get(&(21, 0)).map(String::as_str), Some("X2"));
+        assert_eq!(st.active_extra().raw_cells.get(&(21, 1)).map(String::as_str), Some("20"));
+    }
+
+    #[test]
     fn undo_redo_restores_cleared_cells() {
         let mut st = StudioState::new_demo();
         st.dispatch("cell.select", json!({ "row": 1, "col": 1, "rowEnd": 2, "colEnd": 2 })).unwrap();

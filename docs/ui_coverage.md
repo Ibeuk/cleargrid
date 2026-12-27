@@ -9,7 +9,7 @@ Legend: `[x]` implemented & verified | `[ ]` planned next
 - [x] Main Window Shell (Title/QAT bar, Ribbon tabs, Ribbon strip, Formula bar, Grid, Sheet tabs, Status bar)
 - [x] Light and Dark themes (`theme::Tokens`) with WCAG 2.x AA contrast tests (`>= 4.5:1` text, `>= 3.0:1` icons), white worksheet canvas in Dark mode, and light custom window/popup shadows with 1px `tokens.border`
 - [x] Vector icon set (`icons.rs`) drawn in code with theme colors (zero external assets)
-- [x] Full `i18n-locales` wiring across 9 languages (`en`, `de`, `fr`, `es`, `uk`, `ru`, `ar`, `ja`, `zh`) with key-parity tests and no hardcoded Cyrillic in UI code
+- [x] Full `i18n-locales` wiring across 9 languages (`en`, `de`, `fr`, `es`, `uk`, `ru`, `ar` RTL chrome, `ja`, `zh`) with key-parity tests (`scripts/check_i18n_parity.mjs`: `492/492` keys across all 9 Studio locales) and no hardcoded Cyrillic in UI code
 - [x] Offscreen snapshot mode (`--snapshot <out.png>`)
 - [x] Localhost JSON-lines control channel (`--control <port>`)
 

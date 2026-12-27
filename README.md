@@ -47,11 +47,13 @@
 
 - **Formula engine (`functions-core` + `calc-graph`):** 505 built-in worksheet functions, dynamic arrays & spill, `LET`/`LAMBDA`, `GROUPBY`/`PIVOTBY`, 9 exact Excel error codes, 1900/1904 date systems.
 - **Ribbon & Backstage:** `File` Backstage (`Home`, `Info`, `New`, `Open`, `Save As`, `Export .xlsx/.cgrid/.csv/.tsv`, `Print`, `Options` with 12 distinct settings panels & 9 locales including Arabic `RTL`), plus all 10 tabs (`Home`, `Insert`, `Draw`, `Page Layout`, `Formulas`, `Data`, `Review`, `View`, `Automate`, `Help`).
-- **Grid & Editing:** `1000+ × 50+` virtualized row windowing with horizontal scrollbar (fixed column widths), direct typing, `F2` inline editor, `F4` ref-mode cycling (`A1 → $A$1 → A$1 → $A1`), formula autocomplete + argument tooltip, paired color reference highlights, Undo/Redo (multi-cell Delete = 1 step), Copy/Cut/Paste with relative reference shifting, marching ants, drag-to-resize columns (10px hit target) + double-click AutoFit, fill-handle series drag, AutoFilter, `SUBTOTAL(9/109)` respecting hidden/filtered rows, Freeze Panes, Sort, Remove Duplicates, Goal Seek.
+- **Grid & Editing:** `1000+ × 50+` **2D virtualized windowing** (row + horizontal column virtualization with overscan, preserving sticky/frozen columns, column widths, borders, and charts), direct typing, `F2` inline editor, `F4` ref-mode cycling (`A1 → $A$1 → A$1 → $A1`), formula autocomplete + argument tooltip, paired color reference highlights, Undo/Redo (multi-cell Delete = 1 step), **OS clipboard integration** (`Ctrl+C`/`X`/`V` + context menu via `navigator.clipboard` with `execCommand`/`paste`-event fallback, preserving internal formulas/styles and exporting/parsing TSV externally), **dynamic array spill** (`=SEQUENCE(3,2)` etc., read-only child cells referencing origin, `#SPILL!` when blocked), marching ants, drag-to-resize columns (10px hit target) + double-click AutoFit, fill-handle series drag, AutoFilter, `SUBTOTAL(9/109)` respecting hidden/filtered rows, Freeze Panes, Sort, Remove Duplicates, Goal Seek.
 - **4-Edge Borders:** Visual dropdown popover with 10 modes (`All`, `Outside`, `Thick Box`, `Inside`, `Top`, `Bottom`, `Left`, `Right`, `Top + Dbl Bot`, `None`) rendered with `border-collapse: separate` and full ECMA-376 `.xlsx` round-trip.
 - **Interactive Charts:** Floating draggable & corner-resizable SVG charts with live type switcher (**8 types:** `Column`, `Stacked`, `Bar (H)`, `Line`, `Area`, `Pie`, `Doughnut`, `Scatter`) and double-click inline title editing.
 - **Visual analytics & auditing:** Data Bars, Icon Sets, live PivotTable Fields pane, **Agent PR-Diff Review** drawer, **X-Ray Formula Debugger** (step-by-step trace, Trace Precedents/Dependents SVG arrows, Recalc Heatmap), and Workbook Risk Audit badge.
-- **File I/O:** `.xlsx` round-trip preserves formulas, values, `numFmt`, font (`name`/`size`/`bold`/`italic`/`underline`/`strikethrough`/`color`), fill color, 4-edge borders, alignment, comments, conditional formatting, AutoFilter, freeze panes, column widths, and charts. Native `.cgrid`, `.csv`, and `.tsv` import/export.
+- **CI / Platforms:** Windows primary build + **experimental Linux AppImage CI** workflow (`.github/workflows/studio-linux.yml`, `taiki-e/install-action@v2` + `tauri-cli`).
+- **Localization:** All **9 locales** (`en`, `ru`, `uk`, `de`, `fr`, `es`, `ar` RTL, `ja`, `zh`) at full **492/492 key parity** verified by `node scripts/check_i18n_parity.mjs`.
+- **File I/O:** `.xlsx` round-trip preserves formulas, values, `numFmt` (reusing built-in IDs), font (`name`/`size`/`bold`/`italic`/`underline`/`strikethrough`/`color`), fill color, 4-edge borders, alignment, comments, data validations, hyperlinks, tables, sheet protection, row heights, rich-text shared strings, conditional formatting, AutoFilter, freeze panes, column widths, array formulas, and multi-series charts. Native `.cgrid`, `.csv`, and `.tsv` import/export.
 
 ---
 
@@ -94,19 +96,22 @@ cargo build --release -p cleargrid-desktop --offline
 
 | Metric | `cleargrid-studio` (Tauri v2 + WebView2) | `cleargrid-desktop` (`egui` / `glow`) |
 |---|---|---|
-| Release binary size | `6.84 MB` (`ClearGrid-Studio.exe`) | `6.45 MB` (`ClearGrid-W2.exe`) |
-| Host process RAM | `27.36 MB` WS | `87.30 MB` WS / `87.91 MB` Private |
-| **Total RAM incl. WebView2 (7 procs)** | **`392.48 MB` WS / `255.79 MB` Private** | **`87.30 MB` WS / `87.91 MB` Private** |
-| Scroll FPS (`1000×50`, jump-scroll) | `19.1 FPS` (`52.25 ms/frame`) | `99.8 FPS` (native immediate-mode) |
-| Black-box `EXCEL.EXE` COM parity | `29/29 MATCH` (`scripts/parity_harness/run_parity.py`) | Core engine shared |
+| Release binary size | See latest build report (`ClearGrid-Studio.exe`) | `6.45 MB` (`ClearGrid-W2.exe`) |
+| Host process RAM | `27.64 MB` WS | `87.30 MB` WS / `87.91 MB` Private |
+| **Total RAM incl. WebView2 (7 procs)** | **`387.01 MB` WS / `248.57 MB` Private** | **`87.30 MB` WS / `87.91 MB` Private** |
+| Jump-scroll FPS (`1000×50`, 2D virtualized DOM) | `34.8 FPS` (`28.75 ms`, 2×rAF) / `40.5 FPS` (`24.70 ms`, 1×rAF) — up from `15.7 FPS` (`63.56 ms`) baseline | Native immediate-mode |
+| Black-box `EXCEL.EXE` COM parity | **`50/50 MATCH, 0 DIFF`** (`scripts/parity_harness/run_parity.py`) | Core engine shared |
+| Studio UI i18n key parity | **9/9 locales, `492/492` keys** (`node scripts/check_i18n_parity.mjs`) | `i18n-locales` shared |
 
 ---
 
 ## Known Limitations (Early Alpha)
 
-- **Large-sheet scroll speed in `cleargrid-studio`:** row virtualization caps rendered DOM rows (~50 rows), but aggressive jump-scrolling on `1000×50` still rebuilds all 50 columns as HTML `<td>` elements (`19.1 FPS`). Column virtualization or a `<canvas>` grid renderer is needed to reach 60+ FPS.
-- **Total WebView2 footprint:** the host binary is `27.36 MB` WS, while the full 7-process WebView2 tree uses **`392.48 MB` WS / `255.79 MB` Private**. Use `cleargrid-desktop` (`egui`) when minimal RAM (`87 MB`) is preferred.
-- **Partial localizations (6 locales):** `en`, `ru`, and `uk` are complete; `de`, `fr`, `es`, `ar`, `ja`, and `zh` still contain English fallback strings in nested modals/KPIs.
+- **Large-sheet jump-scroll in `cleargrid-studio`:** 2D row + column virtualization cut rendered DOM nodes by 63% (`2552 → 942` `<td>`s) and more than doubled jump-scroll speed (`15.7 → 34.8–40.5 FPS`), but aggressive per-frame jump-scrolling still falls short of 55–60+ FPS due to HTML `<table>` layout reflow in WebView2. Reaching locked 60+ FPS requires a `<canvas>` grid renderer.
+- **Total WebView2 footprint:** the host binary is `27.64 MB` WS, while the full 7-process WebView2 tree uses **`387.01 MB` WS / `248.57 MB` Private**. Use `cleargrid-desktop` (`egui`) when lower RAM (`87 MB`) is preferred.
+- **Arabic RTL grid direction:** UI chrome, ribbon, formula bar, sheet tabs, and status bar mirror RTL (`dir="rtl"`), while `.grid-container` intentionally stays LTR so column letters, sticky headers, charts, and trace arrows do not collide.
+- **OOXML round-trip scope:** covers common structures verified by the 50/50 parity harness (including 10 real-Excel reopen checks), not 100% of every ECMA-376 extension (e.g. PivotTable caches, slicers, SmartArt, macros).
+- **Linux AppImage CI:** experimental workflow; not yet runtime-tested on a physical Linux desktop in this repo.
 - **Ribbon depth:** `Draw`, `Page Layout`, and `Automate` tabs contain MVP subsets compared to mature desktop suites.
 - **Offline sandbox:** `WEBSERVICE` / `IMPORT*` remain intentionally disabled offline.
 
