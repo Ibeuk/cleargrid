@@ -36,7 +36,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-tauri CLI (v2)
-        uses: taiki-e/install-action@cargo-tauri
+        uses: taiki-e/install-action@v2
+        with:
+          tool: tauri-cli
 
       - name: Check cleargrid-studio
         run: cargo check -p cleargrid-studio --locked
