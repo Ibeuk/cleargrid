@@ -838,9 +838,18 @@
       </div><div class="rib-group-foot">${esc(t("grp_editing"))}</div></div>`;
   }
 
-  function borderInlineStyle(key) {
+  function borderInlineStyle(key, role) {
     if (!key || key === "none") return "";
-    // Thin accounting rules: slate instead of harsh black; totals use a crisp double underline.
+    // Thin muted accounting rules keyed by table role (header / subtotal / grand total).
+    if (role === "header") {
+      return "border-top:1px solid #cbd5e1 !important;border-bottom:1px solid #cbd5e1 !important;";
+    }
+    if (role === "subtotal") {
+      return "border-top:1px solid #94a3b8 !important;border-bottom:1px solid #94a3b8 !important;";
+    }
+    if (role === "total") {
+      return "border-top:1px solid #64748b !important;border-bottom:3px double #64748b !important;";
+    }
     const edgeCss = (side, v) => {
       if (v === 1) return `border-${side}:1px solid var(--accounting-border,#475569) !important;`;
       if (v === 2) return `border-${side}:2px solid var(--accounting-border-strong,#334155) !important;`;
@@ -872,6 +881,13 @@
     return edgeCss("top", t) + edgeCss("right", r) + edgeCss("bottom", b) + edgeCss("left", l);
   }
 
+  function accountingBorderRole(r, cell, rowSubtotal) {
+    if (!cell || !cell.border || cell.border === "none") return "";
+    if (cell.border === "top_bottom") return rowSubtotal ? "subtotal" : "total";
+    if (cell.border === "bottom" && r === 0) return "header";
+    return "";
+  }
+
   function buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, scale, hlRanges) {
     const rowH = Math.max(16, Math.round(20 * scale));
     const topSpacerH = rStart * rowH;
@@ -885,6 +901,11 @@
       if (hiddenRows.has(r)) continue;
       const rh = Math.round((s.rowHeights[r] || 20) * scale);
       const isRowAct = r >= s.selR0 && r <= s.selR1;
+      let rowSubtotal = false;
+      for (let c = 0; c < numCols; c++) {
+        const rc = map.get(`${r}:${c}`);
+        if (rc && rc.border === "top_bottom" && /subtotal/i.test(String(rc.raw || ""))) { rowSubtotal = true; break; }
+      }
       tbody += `<tr style="height:${rh}px">`;
       if (s.settings.showHeadings) {
         tbody += `<th class="row-hdr ${isRowAct ? "active" : ""}" data-row-hdr="${r}">${r + 1}</th>`;
@@ -927,7 +948,7 @@
           else if (cell.strikethrough) style += `text-decoration:line-through;`;
           if (cell.fontSize && cell.fontSize !== 11) style += `font-size:${cell.fontSize}px;`;
           if (cell.fontFamily && cell.fontFamily !== "Inter") style += `font-family:'${cell.fontFamily}',var(--font-ui);`;
-          if (cell.border && cell.border !== "none") style += borderInlineStyle(cell.border);
+          if (cell.border && cell.border !== "none") style += borderInlineStyle(cell.border, accountingBorderRole(r, cell, rowSubtotal));
         } else {
           if (s.settings.defaultFontSize && s.settings.defaultFontSize !== 11) style += `font-size:${s.settings.defaultFontSize}px;`;
           if (s.settings.defaultFont && s.settings.defaultFont !== "Inter") style += `font-family:'${s.settings.defaultFont}',var(--font-ui);`;
