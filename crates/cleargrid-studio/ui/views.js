@@ -249,9 +249,9 @@ window.CG_VIEWS = (function () {
           <h3>${esc(t("opt_sec_data"))} <span class="badge-pill green">${catName}</span></h3>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
             <label>${esc(t("opt_csv_delim"))}<select class="field-input" data-opt-field="csvDelimiter">
-              <option value="," ${st.csvDelimiter === "," ? "selected" : ""}>, (Comma)</option>
-              <option value=";" ${st.csvDelimiter === ";" ? "selected" : ""}>; (Semicolon)</option>
-              <option value="\t" ${st.csvDelimiter === "\t" ? "selected" : ""}>⇥ (Tab)</option>
+              <option value="," ${st.csvDelimiter === "," ? "selected" : ""}>${esc(t("csv_delim_comma"))}</option>
+              <option value=";" ${st.csvDelimiter === ";" ? "selected" : ""}>${esc(t("csv_delim_semicolon"))}</option>
+              <option value="\t" ${st.csvDelimiter === "\t" ? "selected" : ""}>${esc(t("csv_delim_tab"))}</option>
             </select></label>
             <label>${esc(t("opt_row_limit"))}<input class="field-input" type="number" min="100" max="1048576" step="1000" data-opt-field="queryRowLimit" data-opt-type="num" value="${st.queryRowLimit}"></label>
           </div>
@@ -521,7 +521,7 @@ window.CG_VIEWS = (function () {
         <div class="bs-foot">
           <div class="bs-sep"></div>
           <button class="bs-nav ${page === "options" ? "active" : ""}" data-bs-page="options">${ic("settings")}<span>${esc(t("bs_options"))}</span></button>
-          <div style="font-size:10px;opacity:0.75;padding:4px 12px">${esc(t("bs_formats_line"))}<br>ClearGrid Studio v1.3.0</div>
+          <div style="font-size:10px;opacity:0.75;padding:4px 12px">${esc(t("bs_formats_line"))}<br>${esc("ClearGrid Studio v" + (s.version || "0.2.0-alpha"))}</div>
         </div>
       </aside>
       <main class="bs-main">${body}</main>
@@ -532,6 +532,7 @@ window.CG_VIEWS = (function () {
     const pv = state.snap.pivot;
     if (!pv.open) return "";
     const t = makeT(state.snap);
+    const aggLabel = (a) => t("pv_agg_" + ({ avg: "average" }[a] || a));
     return `<aside class="side-pane">
       <div class="side-pane-head"><span>${esc(t("pv_title"))}</span><button class="qat-btn" data-cmd="data.pivot_toggle">${ic("x")}</button></div>
       <div class="side-pane-body">
@@ -547,10 +548,10 @@ window.CG_VIEWS = (function () {
           <div class="well-box"><select class="rib-select" id="pv-row-field" style="width:100%">${pv.fields.map((f) => `<option ${pv.rowField === f ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></div>
         </div>
         <div><div style="font-size:10px;font-weight:700;color:var(--text-muted);margin-bottom:4px">${esc(t("pv_values", { n: pv.valueFields.length }))}</div>
-          <div class="well-box">${pv.valueFields.map((v) => `<div class="well-pill blue"><span>${esc(pv.aggregation.toUpperCase())} ${esc(v)}</span><button data-pv-remove="${esc(v)}">×</button></div>`).join("") || `<span style="font-size:11px;color:var(--text-muted)">${esc(t("pv_pick_num"))}</span>`}</div>
+          <div class="well-box">${pv.valueFields.map((v) => `<div class="well-pill blue"><span>${esc(aggLabel(pv.aggregation))} ${esc(v)}</span><button data-pv-remove="${esc(v)}">×</button></div>`).join("") || `<span style="font-size:11px;color:var(--text-muted)">${esc(t("pv_pick_num"))}</span>`}</div>
         </div>
         <label style="font-size:11px;display:flex;justify-content:space-between;align-items:center">${esc(t("pv_agg"))}
-          <select class="rib-select" id="pv-agg">${["sum", "average", "count", "min", "max"].map((a) => `<option value="${a}" ${pv.aggregation === a ? "selected" : ""}>${a[0].toUpperCase() + a.slice(1)}</option>`).join("")}</select>
+          <select class="rib-select" id="pv-agg">${["sum", "average", "count", "min", "max"].map((a) => `<option value="${a}" ${pv.aggregation === a ? "selected" : ""}>${esc(aggLabel(a))}</option>`).join("")}</select>
         </label>
         <div class="live-summary-grid">
           <div class="summary-kpi"><div class="lbl">${esc(t("pv_total"))}</div><div class="val">$${pv.totalPrimary.toFixed(2)}</div></div>

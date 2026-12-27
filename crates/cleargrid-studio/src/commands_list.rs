@@ -70,6 +70,8 @@ pub fn command_catalog() -> Vec<CommandInfoDto> {
         ("home.autofit_col", "AutoFit Column Width", "Home", ""),
         ("home.set_col_width", "Set Column Width", "Home", ""),
         ("home.set_row_height", "Set Row Height", "Home", ""),
+        ("home.hide_row", "Hide Row", "Home", ""),
+        ("home.hide_col", "Hide Column", "Home", ""),
         ("home.apply_format", "Apply Format Cells Dialog", "Home", "Ctrl+1"),
         // Insert
         ("insert.pivot", "Insert / Rebuild PivotTable", "Insert", ""),

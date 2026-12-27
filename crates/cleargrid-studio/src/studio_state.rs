@@ -1677,6 +1677,7 @@ impl StudioState {
         WorkbookSnapshotDto {
             file_name: self.file_name.clone(),
             file_path: self.file_path.clone(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
             dirty: self.dirty,
             active_sheet: sheet_name,
             sheets,
@@ -2354,7 +2355,7 @@ impl StudioState {
             }
             "home.insert_row" => {
                 self.push_undo();
-                let at = self.active_row;
+                let at = payload.get("row").and_then(Value::as_u64).unwrap_or(self.active_row as u64) as u32;
                 let active = self.active_sheet.clone();
                 let ex = self.active_extra_mut();
                 let moved_raw: BTreeMap<_, _> = std::mem::take(&mut ex.raw_cells)
@@ -2374,7 +2375,7 @@ impl StudioState {
             }
             "home.delete_row" => {
                 self.push_undo();
-                let at = self.active_row;
+                let at = payload.get("row").and_then(Value::as_u64).unwrap_or(self.active_row as u64) as u32;
                 let active = self.active_sheet.clone();
                 let ex = self.active_extra_mut();
                 let moved_raw: BTreeMap<_, _> = std::mem::take(&mut ex.raw_cells)
@@ -2396,7 +2397,7 @@ impl StudioState {
             }
             "home.insert_col" => {
                 self.push_undo();
-                let at = self.active_col;
+                let at = payload.get("col").and_then(Value::as_u64).unwrap_or(self.active_col as u64) as u32;
                 let active = self.active_sheet.clone();
                 let ex = self.active_extra_mut();
                 let moved_raw: BTreeMap<_, _> = std::mem::take(&mut ex.raw_cells)
@@ -2416,7 +2417,7 @@ impl StudioState {
             }
             "home.delete_col" => {
                 self.push_undo();
-                let at = self.active_col;
+                let at = payload.get("col").and_then(Value::as_u64).unwrap_or(self.active_col as u64) as u32;
                 let active = self.active_sheet.clone();
                 let ex = self.active_extra_mut();
                 let moved_raw: BTreeMap<_, _> = std::mem::take(&mut ex.raw_cells)
@@ -2600,6 +2601,19 @@ impl StudioState {
                 let h = payload.get("height").and_then(Value::as_u64).unwrap_or(DEFAULT_ROW_H as u64).clamp(16, 160) as u32;
                 self.active_extra_mut().row_heights.insert(row, h);
                 msg = format!("Row {} height {}px", row + 1, h);
+            }
+            "home.hide_row" => {
+                let row = payload.get("row").and_then(Value::as_u64).unwrap_or(self.active_row as u64) as u32;
+                self.active_extra_mut().hidden_rows.insert(row);
+                self.dirty = true;
+                self.recalc_all();
+                msg = format!("Row {} hidden", row + 1);
+            }
+            "home.hide_col" => {
+                let col = payload.get("col").and_then(Value::as_u64).unwrap_or(self.active_col as u64) as u32;
+                self.active_extra_mut().hidden_cols.insert(col);
+                self.dirty = true;
+                msg = format!("Column {} hidden", col_to_letters(col));
             }
             "home.apply_format" => {
                 self.push_undo();
