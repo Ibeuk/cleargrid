@@ -72,6 +72,7 @@
     sheetListOpen: false,
     gridScrollTop: 0,
     gridScrollLeft: 0,
+    selectedChart: null, // chart id with selection frame / resize handles
     lastRStart: -1,
     lastREnd: -1,
     virtualMeta: null,
@@ -839,10 +840,11 @@
 
   function borderInlineStyle(key) {
     if (!key || key === "none") return "";
+    // Thin accounting rules: slate instead of harsh black; totals use a crisp double underline.
     const edgeCss = (side, v) => {
-      if (v === 1) return `border-${side}:1px solid var(--text) !important;`;
-      if (v === 2) return `border-${side}:2px solid var(--text) !important;`;
-      if (v === 3) return `border-${side}:3px double var(--text) !important;`;
+      if (v === 1) return `border-${side}:1px solid var(--accounting-border,#475569) !important;`;
+      if (v === 2) return `border-${side}:2px solid var(--accounting-border-strong,#334155) !important;`;
+      if (v === 3) return `border-${side}:3px double var(--accounting-border-strong,#334155) !important;`;
       return "";
     };
     let t = 0, r = 0, b = 0, l = 0;
@@ -936,8 +938,8 @@
         const hAlign = cell && cell.hAlign !== "auto" ? cell.hAlign : (cell && (cell.kind === "number" || cell.kind === "array") ? "right" : cell && cell.kind === "bool" ? "center" : "left");
         let inner = "";
         if (cell && cell.dataBarPct != null) {
-          const wPct = Math.round(cell.dataBarPct * 96);
-          inner += `<span class="data-bar" style="width:${wPct}%;background:${cell.dataBarColor || "#93C5FD"}"></span>`;
+          const frac = Math.max(0, Math.min(1, Number(cell.dataBarPct) || 0));
+          inner += `<span class="data-bar" style="width:calc((100% - 12px) * ${frac.toFixed(4)});background:${cell.dataBarColor || "#93C5FD"}"></span>`;
         }
         if (cell && cell.checkbox != null) {
           inner += `<div class="cell-inner center"><input type="checkbox" ${cell.checkbox ? "checked" : ""} data-cb-cell="${r}:${c}"></div>`;
@@ -947,10 +949,10 @@
           inner += `<div class="cell-inner center"><svg width="78" height="16"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="1.5"/></svg></div>`;
         } else {
           const iconHtml = cell && cell.iconTier != null
-            ? (cell.iconTier > 0 ? `<span style="color:#0F7643;font-size:9px">▲</span>` : cell.iconTier < 0 ? `<span style="color:#DC2626;font-size:9px">▼</span>` : `<span style="color:#D97706;font-size:9px">▶</span>`)
+            ? `<span class="cond-arrow ${cell.iconTier > 0 ? "up" : cell.iconTier < 0 ? "down" : "flat"}" aria-hidden="true"></span>`
             : "";
           const disp = cell ? esc(cell.display) : "";
-          inner += `<div class="cell-inner ${hAlign}">${iconHtml}<span>${disp}</span></div>`;
+          inner += `<div class="cell-inner ${hAlign}">${iconHtml}<span class="cell-text">${disp}</span></div>`;
         }
         if (cell && cell.comment) inner += `<span class="comment-tri" title="${esc(cell.comment)}"></span>`;
         if (cell && cell.inFilterRow) inner += `<button class="filter-arrow" data-filter-col="${c}" title="${esc(t("filter_col_tip"))}">▾</button>`;
@@ -1028,9 +1030,10 @@
       ["line", "Line"], ["area", "Area"], ["pie", "Pie"],
       ["doughnut", "Doughnut"], ["scatter", "Scatter"],
     ];
+    const CHART_HANDLES = [["n", "ns-resize"], ["s", "ns-resize"], ["e", "ew-resize"], ["w", "ew-resize"], ["nw", "nwse-resize"], ["ne", "nesw-resize"], ["sw", "nesw-resize"], ["se", "nwse-resize"]];
     const charts = (s.charts || []).map((ch) => `
-      <div class="chart-card" data-chart-id="${ch.id}" style="left:${ch.x}px;top:${ch.y}px;width:${ch.w}px;height:${ch.h}px">
-        <div class="chart-head" data-chart-drag="${ch.id}">
+      <div class="chart-card ${state.selectedChart === ch.id ? "selected" : ""}" data-chart-id="${ch.id}" data-chart-move="${ch.id}" style="left:${ch.x}px;top:${ch.y}px;width:${ch.w}px;height:${ch.h}px">
+        <div class="chart-head">
           <div><span class="chart-title" data-chart-title="${ch.id}" title="Double-click to rename">${esc(ch.title)}</span></div>
           <div style="display:flex;align-items:center;gap:6px">
             <select class="chart-type-sel" data-chart-type="${ch.id}" title="Chart type">${CHART_TYPES.map(([k, lbl]) => `<option value="${k}" ${ch.chartType === k ? "selected" : ""}>${lbl}</option>`).join("")}</select>
@@ -1040,7 +1043,8 @@
         <div class="chart-body">${renderChartSvg(ch, dark)}
           <div class="chart-legend">${(ch.series || []).map((sr) => `<span><i class="chart-dot" style="background:${sr.color}"></i>${esc(sr.name)}</span>`).join("")}</div>
         </div>
-        <div class="chart-resize" data-chart-resize="${ch.id}" title="Drag to resize">◢</div>
+        <div class="chart-selection" aria-hidden="true"></div>
+        ${CHART_HANDLES.map(([dir, cur]) => `<span class="chart-handle ${dir}" data-chart-resize="${ch.id}" data-resize-dir="${dir}" style="cursor:${cur}" aria-hidden="true"></span>`).join("")}
       </div>`).join("");
 
     const strokes = (s.strokes || []).map((st) => {
@@ -2139,51 +2143,107 @@
       }
     }
 
-    // Chart dragging
-    document.querySelectorAll("[data-chart-drag]").forEach((hdr) => {
-      hdr.onmousedown = (e) => {
-        if (e.target.closest("button") || e.target.closest("select") || e.target.closest("input")) return;
-        const id = Number(hdr.dataset.chartDrag);
+    // Chart selection, live move and 8-way resize
+    const MIN_CHART_W = 240, MIN_CHART_H = 150;
+    const clampVal = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+    const selectChart = (id) => {
+      state.selectedChart = id;
+      document.querySelectorAll(".chart-card").forEach((el) => {
+        el.classList.toggle("selected", Number(el.dataset.chartId) === id);
+      });
+    };
+    document.querySelectorAll("[data-chart-move]").forEach((card) => {
+      card.onmousedown = (e) => {
+        if (e.button !== 0) return;
+        const id = Number(card.dataset.chartMove);
+        selectChart(id);
+        if (e.target.closest("[data-chart-resize], select, button, input, textarea, option")) return;
         const ch = state.snap.charts.find((x) => x.id === id);
         if (!ch) return;
+        e.preventDefault();
         const sx = e.clientX, sy = e.clientY, ox = ch.x, oy = ch.y;
+        let moved = false, nx = ox, ny = oy;
+        card.classList.add("chart-moving");
         const mv = (ev) => {
-          const card = document.querySelector(`[data-chart-id="${id}"]`);
-          if (card) { card.style.left = `${Math.max(0, ox + ev.clientX - sx)}px`; card.style.top = `${Math.max(0, oy + ev.clientY - sy)}px`; }
+          const dx = ev.clientX - sx, dy = ev.clientY - sy;
+          if (!moved && Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+          moved = true;
+          nx = Math.max(0, ox + dx);
+          ny = Math.max(0, oy + dy);
+          card.style.left = `${nx}px`;
+          card.style.top = `${ny}px`;
         };
-        const up = (ev) => {
+        const up = () => {
           window.removeEventListener("mousemove", mv);
           window.removeEventListener("mouseup", up);
-          runCmd("insert.chart_move", { id, x: Math.max(0, ox + ev.clientX - sx), y: Math.max(0, oy + ev.clientY - sy) }, { silent: true });
+          card.classList.remove("chart-moving");
+          if (!moved) return;
+          const fx = Math.round(nx), fy = Math.round(ny);
+          if (fx !== Math.round(ox) || fy !== Math.round(oy)) {
+            runCmd("insert.chart_move", { id, x: fx, y: fy }, { silent: true });
+          } else {
+            card.style.left = `${ox}px`;
+            card.style.top = `${oy}px`;
+          }
         };
         window.addEventListener("mousemove", mv);
         window.addEventListener("mouseup", up);
       };
     });
-
-    // Chart resizing (corner handle)
     document.querySelectorAll("[data-chart-resize]").forEach((handle) => {
       handle.onmousedown = (e) => {
+        if (e.button !== 0) return;
         e.preventDefault();
         e.stopPropagation();
         const id = Number(handle.dataset.chartResize);
+        const dir = String(handle.dataset.resizeDir || "se");
+        const card = document.querySelector(`[data-chart-id="${id}"]`);
         const ch = state.snap.charts.find((x) => x.id === id);
-        if (!ch) return;
-        const sx = e.clientX, sy = e.clientY, ow = ch.w, oh = ch.h;
+        if (!card || !ch) return;
+        selectChart(id);
+        const sx = e.clientX, sy = e.clientY;
+        const ox = ch.x, oy = ch.y, ow = ch.w, oh = ch.h;
+        const right = ox + ow, bottom = oy + oh;
+        const cursor = (handle.style.cursor || "nwse-resize");
+        let changed = false;
+        let next = { x: ox, y: oy, w: ow, h: oh };
+        document.body.style.cursor = cursor;
+        card.style.cursor = cursor;
+        card.classList.add("chart-resizing");
         const mv = (ev) => {
-          const card = document.querySelector(`[data-chart-id="${id}"]`);
-          if (card) {
-            card.style.width = `${Math.max(240, ow + ev.clientX - sx)}px`;
-            card.style.height = `${Math.max(150, oh + ev.clientY - sy)}px`;
+          const dx = ev.clientX - sx, dy = ev.clientY - sy;
+          if (!changed && Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return;
+          changed = true;
+          let x = ox, y = oy, w = ow, h = oh;
+          if (dir.includes("e")) w = Math.max(MIN_CHART_W, ow + dx);
+          if (dir.includes("s")) h = Math.max(MIN_CHART_H, oh + dy);
+          if (dir.includes("w")) {
+            x = clampVal(ox + dx, 0, right - MIN_CHART_W);
+            w = right - x;
           }
+          if (dir.includes("n")) {
+            y = clampVal(oy + dy, 0, bottom - MIN_CHART_H);
+            h = bottom - y;
+          }
+          next = { x, y, w, h };
+          card.style.left = `${x}px`;
+          card.style.top = `${y}px`;
+          card.style.width = `${w}px`;
+          card.style.height = `${h}px`;
         };
-        const up = (ev) => {
+        const up = () => {
           window.removeEventListener("mousemove", mv);
           window.removeEventListener("mouseup", up);
+          document.body.style.cursor = "";
+          card.style.cursor = "";
+          card.classList.remove("chart-resizing");
+          if (!changed) return;
           runCmd("insert.chart_move", {
             id,
-            w: Math.max(240, ow + ev.clientX - sx),
-            h: Math.max(150, oh + ev.clientY - sy),
+            x: Math.round(next.x),
+            y: Math.round(next.y),
+            w: Math.round(next.w),
+            h: Math.round(next.h),
           }, { silent: true });
         };
         window.addEventListener("mousemove", mv);
@@ -2325,6 +2385,13 @@
     }
     svg.innerHTML = out;
   }
+
+  document.addEventListener("mousedown", (e) => {
+    if (state.selectedChart == null) return;
+    if (e.target && e.target.closest && e.target.closest(".chart-card")) return;
+    state.selectedChart = null;
+    document.querySelectorAll(".chart-card.selected").forEach((el) => el.classList.remove("selected"));
+  });
 
   document.addEventListener("click", (e) => {
     if ((state.filterPop || state.ctxMenu || state.colorPop || state.borderPop || state.sheetListOpen) &&

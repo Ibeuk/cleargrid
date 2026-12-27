@@ -483,7 +483,7 @@ impl StudioState {
             subtitle: "Q4 FY2026 ($K)".to_owned(),
             chart_type: "bar".to_owned(),
             range: "A1:C7".to_owned(),
-            x: 560.0,
+            x: 602.0,
             y: 12.0,
             w: 500.0,
             h: 242.0,
