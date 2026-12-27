@@ -838,54 +838,58 @@
       </div><div class="rib-group-foot">${esc(t("grp_editing"))}</div></div>`;
   }
 
-  function borderInlineStyle(key, role) {
-    if (!key || key === "none") return "";
-    // Thin muted accounting rules keyed by table role (header / subtotal / grand total).
-    if (role === "header") {
-      return "border-top:1px solid #cbd5e1 !important;border-bottom:1px solid #cbd5e1 !important;";
-    }
-    if (role === "subtotal") {
-      return "border-top:1px solid #94a3b8 !important;border-bottom:1px solid #94a3b8 !important;";
-    }
-    if (role === "total") {
-      return "border-top:1px solid #64748b !important;border-bottom:3px double #64748b !important;";
-    }
-    const edgeCss = (side, v) => {
-      if (v === 1) return `border-${side}:1px solid var(--accounting-border,#475569) !important;`;
-      if (v === 2) return `border-${side}:2px solid var(--accounting-border-strong,#334155) !important;`;
-      if (v === 3) return `border-${side}:3px double var(--accounting-border-strong,#334155) !important;`;
-      return "";
-    };
-    let t = 0, r = 0, b = 0, l = 0;
-    if (key === "all") { t = r = b = l = 1; }
-    else if (key === "thick_box") { t = r = b = l = 2; }
-    else if (key === "top") t = 1;
-    else if (key === "bottom") b = 1;
-    else if (key === "left") l = 1;
-    else if (key === "right") r = 1;
-    else if (key === "top_bottom") { t = 1; b = 3; }
-    else if (key.startsWith("e:")) {
-      const spec = key.slice(2);
-      for (let i = 0; i < spec.length; i++) {
-        const ch = spec[i];
-        if (ch === "t") t = 1;
-        else if (ch === "T") t = 2;
-        else if (ch === "r") r = 1;
-        else if (ch === "R") r = 2;
-        else if (ch === "b") { if (spec[i + 1] === "d") { b = 3; i++; } else b = 1; }
-        else if (ch === "B") b = 2;
-        else if (ch === "l") l = 1;
-        else if (ch === "L") l = 2;
-      }
-    }
-    return edgeCss("top", t) + edgeCss("right", r) + edgeCss("bottom", b) + edgeCss("left", l);
-  }
-
   function accountingBorderRole(r, cell, rowSubtotal) {
     if (!cell || !cell.border || cell.border === "none") return "";
     if (cell.border === "top_bottom") return rowSubtotal ? "subtotal" : "total";
     if (cell.border === "bottom" && r === 0) return "header";
     return "";
+  }
+
+  function parseBorderSides(key) {
+    const sides = { t: false, r: false, b: false, l: false };
+    if (!key || key === "none") return sides;
+    if (key === "all" || key === "thick_box" || key === "outside") return { t: true, r: true, b: true, l: true };
+    if (key === "top") { sides.t = true; return sides; }
+    if (key === "bottom") { sides.b = true; return sides; }
+    if (key === "left") { sides.l = true; return sides; }
+    if (key === "right") { sides.r = true; return sides; }
+    if (key === "top_bottom") { sides.t = true; sides.b = true; return sides; }
+    if (key.startsWith("e:")) {
+      const spec = key.slice(2);
+      for (let i = 0; i < spec.length; i++) {
+        const ch = spec[i];
+        if (ch === "t" || ch === "T") sides.t = true;
+        else if (ch === "r" || ch === "R") sides.r = true;
+        else if (ch === "b") { sides.b = true; if (spec[i + 1] === "d") i++; }
+        else if (ch === "B") sides.b = true;
+        else if (ch === "l" || ch === "L") sides.l = true;
+      }
+    }
+    return sides;
+  }
+
+  // All custom cell borders are strict 1px rules. Shared seams are owned once
+  // (left cell's right edge / upper cell's bottom edge) so separate-collapse
+  // tables never paint doubled 2px lines at junctions.
+  function borderSpecForCell(r, cell, rowSubtotal) {
+    const role = accountingBorderRole(r, cell, rowSubtotal);
+    if (role === "header") {
+      return { role, t: false, r: false, b: true, l: false, colors: { b: "#CBD5E1" }, bg: "#F8FAFC" };
+    }
+    if (role === "subtotal") {
+      return { role, t: true, r: false, b: false, l: false, colors: { t: "#CBD5E1" }, bg: "#F8FAFC" };
+    }
+    if (role === "total") {
+      return { role, t: true, r: false, b: true, l: false, colors: { t: "#94A3B8", b: "#CBD5E1" }, bg: "#F8FAFC" };
+    }
+    const sides = parseBorderSides(cell && cell.border);
+    if (!sides.t && !sides.r && !sides.b && !sides.l) return null;
+    return { role: "", t: sides.t, r: sides.r, b: sides.b, l: sides.l, colors: {}, color: "var(--accounting-border,#475569)" };
+  }
+
+  function borderSideColor(spec, side) {
+    if (!spec) return "";
+    return (spec.colors && spec.colors[side]) || spec.color || "var(--accounting-border,#475569)";
   }
 
   function buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, scale, hlRanges) {
@@ -897,15 +901,23 @@
       tbody += `<tr style="height:${topSpacerH}px" aria-hidden="true"><td colspan="${numCols + (s.settings.showHeadings ? 1 : 0)}" style="padding:0;border:none;background:transparent"></td></tr>`;
     }
     const multiSel = s.selR1 > s.selR0 || s.selC1 > s.selC0;
+    const rowHasSubtotal = new Set();
+    for (const rc of map.values()) {
+      if (rc && rc.border === "top_bottom" && /subtotal/i.test(String(rc.raw || ""))) rowHasSubtotal.add(rc.row);
+    }
+    const borderSpecCache = new Map();
+    const getBorderSpec = (rr, cc) => {
+      const k = `${rr}:${cc}`;
+      if (borderSpecCache.has(k)) return borderSpecCache.get(k);
+      const rc = map.get(k);
+      const sp = borderSpecForCell(rr, rc, rowHasSubtotal.has(rr));
+      borderSpecCache.set(k, sp);
+      return sp;
+    };
     for (let r = rStart; r <= rEnd; r++) {
       if (hiddenRows.has(r)) continue;
       const rh = Math.round((s.rowHeights[r] || 20) * scale);
       const isRowAct = r >= s.selR0 && r <= s.selR1;
-      let rowSubtotal = false;
-      for (let c = 0; c < numCols; c++) {
-        const rc = map.get(`${r}:${c}`);
-        if (rc && rc.border === "top_bottom" && /subtotal/i.test(String(rc.raw || ""))) { rowSubtotal = true; break; }
-      }
       tbody += `<tr style="height:${rh}px">`;
       if (s.settings.showHeadings) {
         tbody += `<th class="row-hdr ${isRowAct ? "active" : ""}" data-row-hdr="${r}">${r + 1}</th>`;
@@ -948,11 +960,21 @@
           else if (cell.strikethrough) style += `text-decoration:line-through;`;
           if (cell.fontSize && cell.fontSize !== 11) style += `font-size:${cell.fontSize}px;`;
           if (cell.fontFamily && cell.fontFamily !== "Inter") style += `font-family:'${cell.fontFamily}',var(--font-ui);`;
-          if (cell.border && cell.border !== "none") style += borderInlineStyle(cell.border, accountingBorderRole(r, cell, rowSubtotal));
         } else {
           if (s.settings.defaultFontSize && s.settings.defaultFontSize !== 11) style += `font-size:${s.settings.defaultFontSize}px;`;
           if (s.settings.defaultFont && s.settings.defaultFont !== "Inter") style += `font-family:'${s.settings.defaultFont}',var(--font-ui);`;
         }
+        const ownSpec = getBorderSpec(r, c);
+        if (ownSpec && ownSpec.bg) style += `background:${ownSpec.bg};`;
+        const rightSpec = getBorderSpec(r, c + 1);
+        const belowSpec = getBorderSpec(r + 1, c);
+        const rightCustom = ownSpec && ownSpec.r ? borderSideColor(ownSpec, "r") : (rightSpec && rightSpec.l ? borderSideColor(rightSpec, "l") : "");
+        const bottomCustom = ownSpec && ownSpec.b ? borderSideColor(ownSpec, "b") : (belowSpec && belowSpec.t ? borderSideColor(belowSpec, "t") : "");
+        if (rightCustom) style += `border-right:1px solid ${rightCustom} !important;`;
+        if (bottomCustom) style += `border-bottom:1px solid ${bottomCustom} !important;`;
+        const prevHidden = r > 0 && hiddenRows.has(r - 1);
+        if ((r === 0 || r === rStart || prevHidden) && ownSpec && ownSpec.t) style += `border-top:1px solid ${borderSideColor(ownSpec, "t")} !important;`;
+        if (c === 0 && ownSpec && ownSpec.l) style += `border-left:1px solid ${borderSideColor(ownSpec, "l")} !important;`;
         if (s.freezeRows > 0 && r === s.freezeRows - 1) style += `border-bottom:2px solid var(--blue);`;
         if (s.freezeCols > 0 && c === s.freezeCols - 1) style += `border-right:2px solid var(--blue);`;
 

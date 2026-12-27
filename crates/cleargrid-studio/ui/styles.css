@@ -338,9 +338,10 @@ td.cell.sel-bot { border-bottom: 2px solid var(--accent) !important; }
 td.cell.sel-left { border-left: 2px solid var(--accent) !important; }
 td.cell.sel-right { border-right: 2px solid var(--accent) !important; }
 td.cell.active-cell {
-  outline: 2px solid #16794f; outline-offset: 1px; z-index: 8;
-  border-radius: 2px;
+  outline: 2px solid #16794F; outline-offset: -1px; z-index: 8;
+  border-radius: 0;
   background: var(--grid-bg);
+  overflow: visible;
 }
 td.cell.fill-preview {
   background: rgba(15, 118, 67, 0.12);
@@ -399,12 +400,12 @@ td.cell.trace-dep { box-shadow: inset 0 0 0 2px var(--purple); }
 td.cell.pr-cell { background: rgba(217, 119, 6, 0.12); }
 td.cell.is-error { color: var(--coral); font-weight: 600; }
 td.cell.b-all { border-top: 1px solid var(--accounting-border) !important; border-right: 1px solid var(--accounting-border) !important; border-bottom: 1px solid var(--accounting-border) !important; border-left: 1px solid var(--accounting-border) !important; }
-td.cell.b-thick-box { border-top: 2px solid var(--accounting-border-strong) !important; border-right: 2px solid var(--accounting-border-strong) !important; border-bottom: 2px solid var(--accounting-border-strong) !important; border-left: 2px solid var(--accounting-border-strong) !important; }
+td.cell.b-thick-box { border-top: 1px solid var(--accounting-border) !important; border-right: 1px solid var(--accounting-border) !important; border-bottom: 1px solid var(--accounting-border) !important; border-left: 1px solid var(--accounting-border) !important; }
 td.cell.b-bottom { border-bottom: 1px solid var(--accounting-border) !important; }
 td.cell.b-top { border-top: 1px solid var(--accounting-border) !important; }
 td.cell.b-left { border-left: 1px solid var(--accounting-border) !important; }
 td.cell.b-right { border-right: 1px solid var(--accounting-border) !important; }
-td.cell.b-top-bottom { border-top: 1px solid var(--accounting-border) !important; border-bottom: 3px double var(--accounting-border-strong) !important; }
+td.cell.b-top-bottom { border-top: 1px solid var(--accounting-border) !important; border-bottom: 1px solid var(--accounting-border) !important; }
 .border-pop {
   position: fixed; z-index: 95; width: 236px;
   background: var(--ribbon-bg); border: 1px solid var(--ribbon-border);
@@ -429,13 +430,13 @@ td.cell.b-top-bottom { border-top: 1px solid var(--accounting-border) !important
 .border-glyph.g-left { border-left: 2px solid var(--text); }
 .border-glyph.g-right { border-right: 2px solid var(--text); }
 .border-glyph.g-inside { background: linear-gradient(var(--text), var(--text)) center/1.5px 100% no-repeat, linear-gradient(var(--text), var(--text)) center/100% 1.5px no-repeat; }
-.border-glyph.g-tb { border-top: 1.5px solid var(--text); border-bottom: 3px double var(--text); }
+.border-glyph.g-tb { border-top: 1.5px solid var(--text); border-bottom: 1.5px solid var(--text); }
 .border-glyph.g-none { border: 1px dashed var(--text-muted); }
 
 .fill-handle {
-  position: absolute; right: -3px; bottom: -3px; width: 7px; height: 7px;
-  background: var(--accent); border: 1px solid #FFF; border-radius: 1px;
-  cursor: crosshair; z-index: 10;
+  position: absolute; right: -4px; bottom: -4px; width: 7px; height: 7px;
+  background: #16794F; border: 1px solid #FFF; border-radius: 0;
+  box-sizing: border-box; cursor: crosshair; z-index: 10;
 }
 .comment-tri {
   position: absolute; top: 0; right: 0;
