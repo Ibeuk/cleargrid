@@ -55,8 +55,8 @@
 - **4-Edge Borders:** Visual dropdown popover with 10 modes (`All`, `Outside`, `Thick Box`, `Inside`, `Top`, `Bottom`, `Left`, `Right`, `Top + Dbl Bot`, `None`) rendered with `border-collapse: separate` and full ECMA-376 `.xlsx` round-trip.
 - **Interactive Charts:** Floating draggable & corner-resizable SVG charts with live type switcher (**8 types:** `Column`, `Stacked`, `Bar (H)`, `Line`, `Area`, `Pie`, `Doughnut`, `Scatter`) and double-click inline title editing.
 - **Visual analytics & auditing:** Data Bars, Icon Sets, live PivotTable Fields pane, **Agent PR-Diff Review** drawer, **X-Ray Formula Debugger** (step-by-step trace, Trace Precedents/Dependents SVG arrows, Recalc Heatmap), and Workbook Risk Audit badge.
-- **CI / Platforms:** Windows primary build + **experimental Linux AppImage CI** workflow (`.github/workflows/studio-linux.yml`, `taiki-e/install-action@v2` + `tauri-cli`).
-- **Localization:** All **9 locales** (`en`, `ru`, `uk`, `de`, `fr`, `es`, `ar` RTL, `ja`, `zh`) at full **492/492 key parity** verified by `node scripts/check_i18n_parity.mjs`.
+- **CI / Platforms:** Windows primary build + **experimental Linux AppImage CI** workflow (`.github/workflows/linux-appimage.yml`, `taiki-e/install-action@v2` + `tauri-cli`).
+- **Localization:** All **9 locales** (`en`, `ru`, `uk`, `de`, `fr`, `es`, `ar` RTL, `ja`, `zh`) at full **513/513 key parity** verified by `node scripts/check_i18n_parity.mjs`.
 - **File I/O:** `.xlsx` round-trip preserves formulas, values, `numFmt` (reusing built-in IDs), font (`name`/`size`/`bold`/`italic`/`underline`/`strikethrough`/`color`), fill color, 4-edge borders, alignment, comments, data validations, hyperlinks, tables, sheet protection, row heights, rich-text shared strings, conditional formatting, AutoFilter, freeze panes, column widths, array formulas, and multi-series charts. Native `.cgrid`, `.csv`, and `.tsv` import/export.
 
 ---
@@ -105,7 +105,7 @@ cargo build --release -p cleargrid-desktop --offline
 | **Total RAM incl. WebView2 (7 procs)** | **`387.01 MB` WS / `248.57 MB` Private** | **`87.30 MB` WS / `87.91 MB` Private** |
 | Jump-scroll FPS (`1000×50`, 2D virtualized DOM) | `34.8 FPS` (`28.75 ms`, 2×rAF) / `40.5 FPS` (`24.70 ms`, 1×rAF) — up from `15.7 FPS` (`63.56 ms`) baseline | Native immediate-mode |
 | Black-box `EXCEL.EXE` COM parity | **`50/50 MATCH, 0 DIFF`** (`scripts/parity_harness/run_parity.py`) | Core engine shared |
-| Studio UI i18n key parity | **9/9 locales, `492/492` keys** (`node scripts/check_i18n_parity.mjs`) | `i18n-locales` shared |
+| Studio UI i18n key parity | **9/9 locales, `513/513` keys** (`node scripts/check_i18n_parity.mjs`) | `i18n-locales` shared |
 
 ---
 
@@ -115,7 +115,7 @@ cargo build --release -p cleargrid-desktop --offline
 - **Total WebView2 footprint:** the host binary is `27.64 MB` WS, while the full 7-process WebView2 tree uses **`387.01 MB` WS / `248.57 MB` Private**. Use `cleargrid-desktop` (`egui`) when lower RAM (`87 MB`) is preferred.
 - **Arabic RTL grid direction:** UI chrome, ribbon, formula bar, sheet tabs, and status bar mirror RTL (`dir="rtl"`), while `.grid-container` intentionally stays LTR so column letters, sticky headers, charts, and trace arrows do not collide.
 - **OOXML round-trip scope:** covers common structures verified by the 50/50 parity harness (including 10 real-Excel reopen checks), not 100% of every ECMA-376 extension (e.g. PivotTable caches, slicers, SmartArt, macros).
-- **Linux AppImage CI:** experimental workflow; not yet runtime-tested on a physical Linux desktop in this repo.
+- **Linux AppImage CI:** experimental workflow; verified live by [@xmha97](https://github.com/xmha97) on Ubuntu 26.10 / GNOME 51.0 (Wayland).
 - **Ribbon depth:** `Draw`, `Page Layout`, and `Automate` tabs contain MVP subsets compared to mature desktop suites.
 - **Offline sandbox:** `WEBSERVICE` / `IMPORT*` remain intentionally disabled offline.
 

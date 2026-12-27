@@ -430,6 +430,17 @@
     s.activeFormula = oc ? oc.raw : "";
   }
 
+  window.addEventListener("mouseup", () => {
+    if (state.draggingSel) {
+      const d = state.draggingSel;
+      state.draggingSel = null;
+      if (d.r0 !== d.r1 || d.c0 !== d.c1) {
+        optimisticActive(d.r0, d.c0);
+        runCmd("cell.select", { row: d.r0, col: d.c0, rowEnd: d.r1, colEnd: d.c1 }, { silent: true });
+      }
+    }
+  });
+
   function trackPendingCommit(p) {
     state.pendingCommit = p;
     const done = () => { if (state.pendingCommit === p) state.pendingCommit = null; };
@@ -966,6 +977,79 @@
     return (spec.colors && spec.colors[side]) || spec.color || "var(--accounting-border,#475569)";
   }
 
+  // Strict allow-list for CSS color values interpolated into style attributes.
+  function safeCssColor(value) {
+    const s = String(value == null ? "" : value).trim();
+    if (!s) return "";
+    const ok = /^(?:#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})|rgba?\(\s*\d{1,3}%?\s*,\s*\d{1,3}%?\s*,\s*\d{1,3}%?\s*(?:,\s*(?:0|1|0?\.\d+)\s*)?\)|hsla?\(\s*\d{1,3}(?:deg)?\s*,\s*\d{1,3}%\s*,\s*\d{1,3}%\s*(?:,\s*(?:0|1|0?\.\d+)\s*)?\)|[a-zA-Z]{3,20})$/.test(s);
+    return ok ? s : "";
+  }
+
+  // Font family names are single-quoted in CSS, so reject quote/escape/declaration delimiters.
+  function safeCssFontFamily(value) {
+    const s = String(value == null ? "" : value).trim();
+    if (!s || s.length > 128) return "";
+    if (/["'`\\;{}<>()\r\n]/.test(s)) return "";
+    return s;
+  }
+
+  function buildRowMetrics(s, hiddenRows, numRows, scale) {
+    const baseH = Math.max(1, Math.round(20 * scale));
+    const specials = new Map();
+    const rh = s.rowHeights || {};
+    for (const key of Object.keys(rh)) {
+      const r = Number(key);
+      if (!Number.isInteger(r) || r < 0 || r >= numRows) continue;
+      const custom = Number(rh[key]);
+      const h = Math.max(0, Math.round((Number.isFinite(custom) && custom > 0 ? custom : 20) * scale));
+      if (h !== baseH) specials.set(r, h);
+    }
+    for (const r of hiddenRows) {
+      if (Number.isInteger(r) && r >= 0 && r < numRows) specials.set(r, 0);
+    }
+    const rows = [...specials.keys()].sort((a, b) => a - b);
+    const adj = [0];
+    for (const r of rows) adj.push(adj[adj.length - 1] + (specials.get(r) - baseH));
+    const totalH = Math.max(0, numRows * baseH + adj[adj.length - 1]);
+    const prefixAdjust = (r) => {
+      const rr = Math.max(0, Math.min(numRows, r));
+      let lo = 0, hi = rows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (rows[mid] < rr) lo = mid + 1;
+        else hi = mid;
+      }
+      return adj[lo];
+    };
+    const topOf = (r) => Math.max(0, r * baseH + prefixAdjust(r));
+    const heightOf = (r) => (specials.has(r) ? specials.get(r) : baseH);
+    const rowAtY = (y) => {
+      if (numRows <= 0) return 0;
+      if (y <= 0) return 0;
+      if (y >= totalH) return numRows - 1;
+      let lo = 0, hi = numRows - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (topOf(mid + 1) <= y) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo;
+    };
+    const rowWindow = (scrollTop, viewH, overscanRows) => {
+      const first = rowAtY(Math.max(0, scrollTop));
+      const last = rowAtY(Math.max(0, scrollTop + Math.max(1, viewH) - 0.001));
+      const rStart = Math.max(0, first - overscanRows);
+      const rEnd = Math.min(numRows - 1, last + overscanRows);
+      return {
+        rStart,
+        rEnd,
+        topSpacerH: topOf(rStart),
+        botSpacerH: Math.max(0, totalH - topOf(rEnd + 1)),
+      };
+    };
+    return { baseH, totalH, topOf, heightOf, rowWindow };
+  }
+
   function computeColWindow(scrollLeft, viewW, colLeft, colWArr, numCols, freezeCols, overscanCols) {
     const fCols = Math.max(0, Math.min(freezeCols || 0, numCols));
     if (fCols >= numCols) {
@@ -1027,10 +1111,9 @@
     return thead;
   }
 
-  function buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cStart, cEnd, freezeCols, colWArr, leftSpacerW, rightSpacerW, scale, hlRanges) {
-    const rowH = Math.max(16, Math.round(20 * scale));
-    const topSpacerH = rStart * rowH;
-    const botSpacerH = Math.max(0, (numRows - 1 - rEnd) * rowH);
+  function buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cStart, cEnd, freezeCols, colWArr, leftSpacerW, rightSpacerW, scale, rowMetrics, hlRanges) {
+    const topSpacerH = rowMetrics ? rowMetrics.topOf(rStart) : 0;
+    const botSpacerH = rowMetrics ? Math.max(0, rowMetrics.totalH - rowMetrics.topOf(rEnd + 1)) : 0;
     const visColCount = (s.settings.showHeadings ? 1 : 0) + freezeCols + (leftSpacerW > 0 ? 1 : 0) + Math.max(0, cEnd - cStart + 1) + (rightSpacerW > 0 ? 1 : 0);
     let tbody = "";
     if (topSpacerH > 0) {
@@ -1077,7 +1160,7 @@
         if (cell.prStatus) classes.push("pr-cell");
         if (cell.spillOrigin) {
           classes.push("spill-child");
-          extraAttrs += ` data-spill-origin="${esc(cell.spillOrigin)}" title="Spilled from ${esc(cell.spillOrigin)} (read-only)"`;
+          extraAttrs += ` data-spill-origin="${esc(cell.spillOrigin)}" title="${esc(t("spill_readonly", { origin: cell.spillOrigin }))}"`;
         }
       }
       let style = "";
@@ -1085,32 +1168,37 @@
         style += `position:sticky;left:${frozenLeft}px;z-index:12;background:var(--grid-bg);`;
       }
       if (cell) {
-        if (cell.bgColor) style += `background:${cell.bgColor};`;
-        else if (cell.condBg) style += `background:${cell.condBg};`;
-        if (cell.fgColor) style += `color:${cell.fgColor};`;
-        else if (cell.condFg) style += `color:${cell.condFg};`;
+        const cellBg = safeCssColor(cell.bgColor) || safeCssColor(cell.condBg);
+        if (cellBg) style += `background:${esc(cellBg)};`;
+        const cellFg = safeCssColor(cell.fgColor) || safeCssColor(cell.condFg);
+        if (cellFg) style += `color:${esc(cellFg)};`;
         if (cell.bold) style += `font-weight:700;`;
         if (cell.italic) style += `font-style:italic;`;
         if (cell.underline && cell.strikethrough) style += `text-decoration:underline line-through;`;
         else if (cell.underline) style += `text-decoration:underline;`;
         else if (cell.strikethrough) style += `text-decoration:line-through;`;
-        if (cell.fontSize && cell.fontSize !== 11) style += `font-size:${cell.fontSize}px;`;
-        if (cell.fontFamily && cell.fontFamily !== "Inter") style += `font-family:'${cell.fontFamily}',var(--font-ui);`;
+        if (cell.fontSize && cell.fontSize !== 11) style += `font-size:${esc(cell.fontSize)}px;`;
+        const cellFont = safeCssFontFamily(cell.fontFamily);
+        if (cell.fontFamily && cell.fontFamily !== "Inter" && cellFont) style += `font-family:'${esc(cellFont)}',var(--font-ui);`;
       } else {
-        if (s.settings.defaultFontSize && s.settings.defaultFontSize !== 11) style += `font-size:${s.settings.defaultFontSize}px;`;
-        if (s.settings.defaultFont && s.settings.defaultFont !== "Inter") style += `font-family:'${s.settings.defaultFont}',var(--font-ui);`;
+        if (s.settings.defaultFontSize && s.settings.defaultFontSize !== 11) style += `font-size:${esc(s.settings.defaultFontSize)}px;`;
+        const defFont = safeCssFontFamily(s.settings.defaultFont);
+        if (s.settings.defaultFont && s.settings.defaultFont !== "Inter" && defFont) style += `font-family:'${esc(defFont)}',var(--font-ui);`;
       }
       const ownSpec = getBorderSpec(r, c);
-      if (ownSpec && ownSpec.bg) style += `background:${ownSpec.bg};`;
+      if (ownSpec && ownSpec.bg) {
+        const specBg = safeCssColor(ownSpec.bg);
+        if (specBg) style += `background:${esc(specBg)};`;
+      }
       const rightSpec = getBorderSpec(r, c + 1);
       const belowSpec = getBorderSpec(r + 1, c);
       const rightCustom = ownSpec && ownSpec.r ? borderSideColor(ownSpec, "r") : (rightSpec && rightSpec.l ? borderSideColor(rightSpec, "l") : "");
       const bottomCustom = ownSpec && ownSpec.b ? borderSideColor(ownSpec, "b") : (belowSpec && belowSpec.t ? borderSideColor(belowSpec, "t") : "");
-      if (rightCustom) style += `border-right:1px solid ${rightCustom} !important;`;
-      if (bottomCustom) style += `border-bottom:1px solid ${bottomCustom} !important;`;
+      if (rightCustom) style += `border-right:1px solid ${esc(rightCustom)} !important;`;
+      if (bottomCustom) style += `border-bottom:1px solid ${esc(bottomCustom)} !important;`;
       const prevHidden = r > 0 && hiddenRows.has(r - 1);
-      if ((r === 0 || r === rStart || prevHidden) && ownSpec && ownSpec.t) style += `border-top:1px solid ${borderSideColor(ownSpec, "t")} !important;`;
-      if ((c === 0 || c === cStart) && ownSpec && ownSpec.l) style += `border-left:1px solid ${borderSideColor(ownSpec, "l")} !important;`;
+      if ((r === 0 || r === rStart || (s.freezeRows > 0 && r === s.freezeRows) || prevHidden) && ownSpec && ownSpec.t) style += `border-top:1px solid ${esc(borderSideColor(ownSpec, "t"))} !important;`;
+      if ((c === 0 || c === cStart || (freezeCols > 0 && c === freezeCols)) && ownSpec && ownSpec.l) style += `border-left:1px solid ${esc(borderSideColor(ownSpec, "l"))} !important;`;
       if (s.freezeRows > 0 && r === s.freezeRows - 1) style += `border-bottom:2px solid var(--blue);`;
       if (s.freezeCols > 0 && c === s.freezeCols - 1) style += `border-right:2px solid var(--blue);`;
 
@@ -1118,7 +1206,8 @@
       let inner = "";
       if (cell && cell.dataBarPct != null) {
         const frac = Math.max(0, Math.min(1, Number(cell.dataBarPct) || 0));
-        inner += `<span class="data-bar" style="width:calc((100% - 12px) * ${frac.toFixed(4)});background:${cell.dataBarColor || "#93C5FD"}"></span>`;
+        const barColor = safeCssColor(cell.dataBarColor) || "#93C5FD";
+        inner += `<span class="data-bar" style="width:calc((100% - 12px) * ${frac.toFixed(4)});background:${esc(barColor)}"></span>`;
       }
       if (cell && cell.checkbox != null) {
         inner += `<div class="cell-inner center"><input type="checkbox" ${cell.checkbox ? "checked" : ""} data-cb-cell="${r}:${c}"></div>`;
@@ -1143,7 +1232,7 @@
     };
     for (let r = rStart; r <= rEnd; r++) {
       if (hiddenRows.has(r)) continue;
-      const rh = Math.round((s.rowHeights[r] || 20) * scale);
+      const rh = rowMetrics ? rowMetrics.heightOf(r) : Math.round((s.rowHeights[r] || 20) * scale);
       const isRowAct = r >= s.selR0 && r <= s.selR1;
       tbody += `<tr style="height:${rh}px">`;
       if (s.settings.showHeadings) {
@@ -1176,7 +1265,6 @@
     const map = cellMap();
     const hiddenRows = new Set(s.hiddenRows || []);
     const scale = (s.zoom || 100) / 100;
-    const rowH = Math.max(16, Math.round(20 * scale));
     const overscanRows = 6;
     const overscanCols = 3;
     const scrollEl = document.getElementById("grid-scroll");
@@ -1209,33 +1297,33 @@
       totalTableW += w;
     }
 
-    const rStart = Math.max(0, Math.floor(scrollTop / rowH) - overscanRows);
-    const rEnd = Math.min(numRows - 1, Math.ceil((scrollTop + viewH) / rowH) + overscanRows);
+    const rowMetrics = buildRowMetrics(s, hiddenRows, numRows, scale);
+    const { rStart, rEnd } = rowMetrics.rowWindow(scrollTop, viewH, overscanRows);
     const cw = computeColWindow(scrollLeft, viewW, colLeft, colWArr, numCols, freezeCols, overscanCols);
     state.lastRStart = rStart;
     state.lastREnd = rEnd;
     state.lastCStart = cw.cStart;
     state.lastCEnd = cw.cEnd;
-    state.virtualMeta = { numRows, numCols, rowH, overscanRows, overscanCols, freezeCols, colWArr, colLeft, scale };
+    state.virtualMeta = { numRows, numCols, rowH: rowMetrics.baseH, rowMetrics, overscanRows, overscanCols, freezeCols, colWArr, colLeft, scale };
 
     const colgroup = buildGridColgroupHtml(s.settings.showHeadings, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
     const thead = buildGridTheadHtml(s, freezeCols, colWArr, cw.cStart, cw.cEnd, cw.leftSpacerW, cw.rightSpacerW);
     const hlRanges = extractFormulaRefRanges(activeFormulaHighlightText());
-    const tbody = buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cw.cStart, cw.cEnd, freezeCols, colWArr, cw.leftSpacerW, cw.rightSpacerW, scale, hlRanges);
+    const tbody = buildGridRowsHtml(s, map, hiddenRows, numRows, numCols, rStart, rEnd, cw.cStart, cw.cEnd, freezeCols, colWArr, cw.leftSpacerW, cw.rightSpacerW, scale, rowMetrics, hlRanges);
 
     const dark = document.documentElement.classList.contains("dark");
     const CHART_TYPES = [
-      ["bar", "Column"], ["stacked_bar", "Stacked"], ["hbar", "Bar (H)"],
-      ["line", "Line"], ["area", "Area"], ["pie", "Pie"],
-      ["doughnut", "Doughnut"], ["scatter", "Scatter"],
+      ["bar", t("chart_type_column")], ["stacked_bar", t("chart_type_stacked")], ["hbar", t("chart_type_bar_h")],
+      ["line", t("chart_type_line")], ["area", t("chart_type_area")], ["pie", t("chart_type_pie")],
+      ["doughnut", t("chart_type_doughnut")], ["scatter", t("chart_type_scatter")],
     ];
     const CHART_HANDLES = [["n", "ns-resize"], ["s", "ns-resize"], ["e", "ew-resize"], ["w", "ew-resize"], ["nw", "nwse-resize"], ["ne", "nesw-resize"], ["sw", "nesw-resize"], ["se", "nwse-resize"]];
     const charts = (s.charts || []).map((ch) => `
       <div class="chart-card ${state.selectedChart === ch.id ? "selected" : ""}" data-chart-id="${ch.id}" data-chart-move="${ch.id}" style="left:${ch.x}px;top:${ch.y}px;width:${ch.w}px;height:${ch.h}px">
         <div class="chart-head">
-          <div><span class="chart-title" data-chart-title="${ch.id}" title="Double-click to rename">${esc(ch.title)}</span></div>
+          <div><span class="chart-title" data-chart-title="${ch.id}" title="${esc(t("chart_rename_tip"))}">${esc(ch.title)}</span></div>
           <div style="display:flex;align-items:center;gap:6px">
-            <select class="chart-type-sel" data-chart-type="${ch.id}" title="Chart type">${CHART_TYPES.map(([k, lbl]) => `<option value="${k}" ${ch.chartType === k ? "selected" : ""}>${lbl}</option>`).join("")}</select>
+            <select class="chart-type-sel" data-chart-type="${ch.id}" title="${esc(t("chart_type_tip"))}">${CHART_TYPES.map(([k, lbl]) => `<option value="${k}" ${ch.chartType === k ? "selected" : ""}>${esc(lbl)}</option>`).join("")}</select>
             <button class="qat-btn" style="width:18px;height:18px" title="${esc(t("delete_chart_tip"))}" data-cmd="insert.chart_delete" data-arg-id="${ch.id}">${ic("x")}</button>
           </div>
         </div>
@@ -1514,19 +1602,20 @@
   function renderBorderPopover() {
     if (!state.borderPop) return "";
     const opts = [
-      ["all", "g-all", "All Borders"],
-      ["outside", "g-outside", "Outside"],
-      ["thick_box", "g-thick", "Thick Box"],
-      ["inside", "g-inside", "Inside"],
-      ["top", "g-top", "Top"],
-      ["bottom", "g-bottom", "Bottom"],
-      ["left", "g-left", "Left"],
-      ["right", "g-right", "Right"],
-      ["top_bottom", "g-tb", "Top + Dbl Bot"],
-      ["none", "g-none", "No Border"],
+      ["all", "g-all", t("border_all")],
+      ["outside", "g-outside", t("border_outside")],
+      ["thick_box", "g-thick", t("border_thick_box")],
+      ["inside", "g-inside", t("border_inside")],
+      ["top", "g-top", t("border_top")],
+      ["bottom", "g-bottom", t("border_bottom")],
+      ["left", "g-left", t("border_left")],
+      ["right", "g-right", t("border_right")],
+      ["top_bottom", "g-tb", t("border_top_bottom")],
+      ["none", "g-none", t("border_none")],
     ];
-    return `<div class="border-pop" style="left:${Math.min(state.borderPop.x, window.innerWidth - 216)}px;top:${state.borderPop.y}px">
-      ${opts.map(([k, cls, lbl]) => `<button class="border-opt" data-cmd="home.border" data-arg-style="${k}" data-close-border="1"><span class="border-glyph ${cls}"></span><span>${lbl}</span></button>`).join("")}
+    const left = Math.max(0, Math.min(state.borderPop.x, window.innerWidth - 248));
+    return `<div class="border-pop" style="left:${left}px;top:${state.borderPop.y}px">
+      ${opts.map(([k, cls, lbl]) => `<button class="border-opt" data-cmd="home.border" data-arg-style="${k}" data-close-border="1"><span class="border-glyph ${cls}"></span><span>${esc(lbl)}</span></button>`).join("")}
     </div>`;
   }
 
@@ -2036,7 +2125,7 @@
         const cell = state.snap.cells.find((x) => x.row === r && x.col === c);
         if (cell && cell.spillOrigin) {
           optimisticActive(r, c);
-          showToast(`Spilled from ${cell.spillOrigin} (read-only)`);
+          showToast(t("spill_readonly", { origin: cell.spillOrigin }));
           return;
         }
         optimisticActive(r, c);
@@ -2077,16 +2166,6 @@
       });
     }
     bindGridCellHandlers();
-    window.onmouseup = () => {
-      if (state.draggingSel) {
-        const d = state.draggingSel;
-        state.draggingSel = null;
-        if (d.r0 !== d.r1 || d.c0 !== d.c1) {
-          optimisticActive(d.r0, d.c0);
-          runCmd("cell.select", { row: d.r0, col: d.c0, rowEnd: d.r1, colEnd: d.c1 }, { silent: true });
-        }
-      }
-    };
 
     const ed = q("inline-editor");
     if (ed) {
@@ -2346,13 +2425,16 @@
             const vm = state.virtualMeta;
             const viewH = gs.clientHeight || 640;
             const viewW = gs.clientWidth || 1280;
-            const newStart = Math.max(0, Math.floor(gs.scrollTop / vm.rowH) - vm.overscanRows);
-            const newEnd = Math.min(vm.numRows - 1, Math.ceil((gs.scrollTop + viewH) / vm.rowH) + vm.overscanRows);
+            const rw = vm.rowMetrics
+              ? vm.rowMetrics.rowWindow(gs.scrollTop, viewH, vm.overscanRows)
+              : { rStart: Math.max(0, Math.floor(gs.scrollTop / vm.rowH) - vm.overscanRows), rEnd: Math.min(vm.numRows - 1, Math.ceil((gs.scrollTop + viewH) / vm.rowH) + vm.overscanRows) };
+            const newStart = rw.rStart;
+            const newEnd = rw.rEnd;
             const cw = computeColWindow(gs.scrollLeft, viewW, vm.colLeft, vm.colWArr, vm.numCols, vm.freezeCols, vm.overscanCols);
             const rowMoved = Math.abs(newStart - state.lastRStart) >= 2 || Math.abs(newEnd - state.lastREnd) >= 2;
             const colMoved = cw.cStart !== state.lastCStart || cw.cEnd !== state.lastCEnd;
+            const s = state.snap;
             if (rowMoved || colMoved) {
-              const s = state.snap;
               state.lastRStart = newStart;
               state.lastREnd = newEnd;
               state.lastCStart = cw.cStart;
@@ -2368,10 +2450,12 @@
                 const map = cellMap();
                 const hiddenRows = new Set(s.hiddenRows || []);
                 const hlRanges = extractFormulaRefRanges(activeFormulaHighlightText());
-                tbodyEl.innerHTML = buildGridRowsHtml(s, map, hiddenRows, vm.numRows, vm.numCols, newStart, newEnd, cw.cStart, cw.cEnd, vm.freezeCols, vm.colWArr, cw.leftSpacerW, cw.rightSpacerW, vm.scale, hlRanges);
-                if (s.traceMode && s.traceMode !== "none") drawTraceArrows();
+                tbodyEl.innerHTML = buildGridRowsHtml(s, map, hiddenRows, vm.numRows, vm.numCols, newStart, newEnd, cw.cStart, cw.cEnd, vm.freezeCols, vm.colWArr, cw.leftSpacerW, cw.rightSpacerW, vm.scale, vm.rowMetrics, hlRanges);
               }
             }
+            const traceActive = s.traceMode && s.traceMode !== "none";
+            const copyActive = !!(state.copyRange && state.copyRange.sheet === s.activeSheet);
+            if (traceActive || copyActive) drawTraceArrows();
           });
         }
       };
@@ -2587,6 +2671,7 @@
       const td = gs.querySelector(`td.cell[data-r="${r}"][data-c="${c}"]`);
       if (!td) return null;
       const b = td.getBoundingClientRect();
+      if (!(b.width > 0 && b.height > 0)) return null;
       return [b.left - gRect.left + sl + b.width / 2, b.top - gRect.top + st + b.height / 2];
     };
     let out = `<defs>
@@ -2598,11 +2683,13 @@
       const br = gs.querySelector(`td.cell[data-r="${cr.r1}"][data-c="${cr.c1}"]`);
       if (tl && br) {
         const b1 = tl.getBoundingClientRect(), b2 = br.getBoundingClientRect();
-        const x = b1.left - gRect.left + sl + 1;
-        const y = b1.top - gRect.top + st + 1;
-        const w = b2.right - b1.left - 2;
-        const h = b2.bottom - b1.top - 2;
-        out += `<rect class="marching-ants-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"/>`;
+        if (b1.width > 0 && b1.height > 0 && b2.width > 0 && b2.height > 0) {
+          const x = b1.left - gRect.left + sl + 1;
+          const y = b1.top - gRect.top + st + 1;
+          const w = Math.max(0, b2.right - b1.left - 2);
+          const h = Math.max(0, b2.bottom - b1.top - 2);
+          out += `<rect class="marching-ants-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}"/>`;
+        }
       }
     }
     const act = (precs.length || deps.length) ? centerOf(state.snap.activeRow, state.snap.activeCol) : null;
@@ -2700,7 +2787,7 @@
     if (e.key === "F2") {
       e.preventDefault();
       const ac = activeCell();
-      if (ac && ac.spillOrigin) { showToast(`Spilled from ${ac.spillOrigin} (read-only)`); return; }
+      if (ac && ac.spillOrigin) { showToast(t("spill_readonly", { origin: ac.spillOrigin })); return; }
       state.tabAnchorCol = null;
       state.editing = { row: state.snap.activeRow, col: state.snap.activeCol, text: ac ? ac.raw : "" };
       cancelFnAc();
@@ -2759,7 +2846,7 @@
         return;
       }
       const ac = activeCell();
-      if (ac && ac.spillOrigin) { showToast(`Spilled from ${ac.spillOrigin} (read-only)`); return; }
+      if (ac && ac.spillOrigin) { showToast(t("spill_readonly", { origin: ac.spillOrigin })); return; }
       state.tabAnchorCol = null;
       state.editing = { row: state.snap.activeRow, col: state.snap.activeCol, text: e.key };
       cancelFnAc();

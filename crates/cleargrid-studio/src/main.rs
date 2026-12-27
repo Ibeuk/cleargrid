@@ -187,6 +187,21 @@ mod tests {
     }
 
     #[test]
+    fn external_paste_rejects_spill_children_without_overwriting() {
+        let mut st = StudioState::new_demo();
+        st.dispatch("cell.set", json!({ "row": 15, "col": 0, "value": "=SEQUENCE(3,2)" })).unwrap();
+        st.dispatch("cell.select", json!({ "row": 15, "col": 1 })).unwrap();
+        let err = st.dispatch("home.paste", json!({ "externalText": "HACK" })).unwrap_err();
+        assert!(err.contains("spilled"), "unexpected error: {err}");
+        let snap = st.snapshot();
+        let child = snap.cells.iter().find(|x| x.row == 15 && x.col == 1).unwrap();
+        assert_eq!(child.display, "2");
+        assert_eq!(child.spill_origin.as_deref(), Some("A16"));
+        assert_eq!(st.active_extra().raw_cells.get(&(15, 1)), None);
+        assert_eq!(st.active_extra().raw_cells.get(&(15, 0)).map(String::as_str), Some("=SEQUENCE(3,2)"));
+    }
+
+    #[test]
     fn undo_redo_restores_cleared_cells() {
         let mut st = StudioState::new_demo();
         st.dispatch("cell.select", json!({ "row": 1, "col": 1, "rowEnd": 2, "colEnd": 2 })).unwrap();
