@@ -31,7 +31,8 @@ jobs:
             libgtk-3-dev \
             patchelf \
             libfuse2 \
-            pkg-config
+            pkg-config \
+            zsync
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -49,9 +50,12 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: cargo tauri build --bundles appimage -- --locked
 
-      - name: Collect AppImage and SHA-256 checksum
+      - name: Add AppImage metadata, embed update info, and generate zsync
         id: collect
         shell: bash
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          ARCH: "x86_64"
         run: |
           set -euo pipefail
           mkdir -p dist-linux
@@ -61,9 +65,107 @@ jobs:
             exit 1
           fi
           base=$(basename "$appimage")
-          cp "$appimage" "dist-linux/$base"
-          (cd dist-linux && sha256sum "$base" > "$base.sha256" && cat "$base.sha256")
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version="${GITHUB_REF#refs/tags/v}"
+          else
+            version=$(python3 -c '
+          import pathlib, re
+          text = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+          m = re.search(r"\[workspace\.package\].*?^version\s*=\s*\"([^\"]+)\"", text, re.S | re.M)
+          if not m:
+              raise SystemExit("ERROR: Could not parse version from Cargo.toml [workspace.package]")
+          print(m.group(1))
+          ')
+          fi
+          echo "Resolved X-AppImage-Version=$version"
+
+          # Download appimagetool (used to embed .upd_info and emit .AppImage.zsync)
+          workdir=$(mktemp -d)
+          trap 'rm -rf "$workdir"' EXIT
+          tool="$workdir/appimagetool-x86_64.AppImage"
+          curl -fsSL -o "$tool" \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x "$tool"
+
+          cp "$appimage" "$workdir/$base"
+          chmod +x "$workdir/$base"
+          (cd "$workdir" && "./$base" --appimage-extract > /dev/null)
+
+          python3 - "$workdir/squashfs-root" "$version" <<'PY'
+          import pathlib, sys
+
+          root = pathlib.Path(sys.argv[1])
+          version = sys.argv[2]
+          keys = [
+              ("X-AppImage-Homepage", "https://github.com/kpfkes-dev/cleargrid"),
+              ("X-AppImage-Name", "ClearGrid Studio"),
+              ("X-AppImage-Version", version),
+              ("X-AppImage-Arch", "x86_64"),
+              ("X-AppImage-UpdateURL", "https://github.com/kpfkes-dev/cleargrid/releases/latest"),
+          ]
+          key_names = {k for k, _ in keys}
+
+          desktop_files = list(root.glob("*.desktop"))
+          app_dir = root / "usr" / "share" / "applications"
+          if app_dir.is_dir():
+              desktop_files.extend(app_dir.glob("*.desktop"))
+          if not desktop_files:
+              raise SystemExit("ERROR: No .desktop file found inside extracted AppImage")
+
+          for df in desktop_files:
+              lines = df.read_text(encoding="utf-8").splitlines()
+              out = []
+              in_entry = False
+              inserted = False
+              for line in lines:
+                  stripped = line.strip()
+                  if stripped.startswith("[") and stripped.endswith("]"):
+                      if in_entry and not inserted:
+                          out.extend(f"{k}={v}" for k, v in keys)
+                          inserted = True
+                      in_entry = (stripped == "[Desktop Entry]")
+                      out.append(line)
+                      continue
+                  if in_entry and "=" in line and line.split("=", 1)[0].strip() in key_names:
+                      continue
+                  out.append(line)
+              if in_entry and not inserted:
+                  out.extend(f"{k}={v}" for k, v in keys)
+                  inserted = True
+              if not inserted:
+                  raise SystemExit(f"ERROR: [Desktop Entry] section not found in {df}")
+              df.write_text("\n".join(out) + "\n", encoding="utf-8")
+              print(f"Updated desktop entry: {df}")
+          PY
+
+          update_info="gh-releases-zsync|kpfkes-dev|cleargrid|latest|ClearGrid*_amd64.AppImage.zsync"
+          out_path="$PWD/dist-linux/$base"
+          (
+            cd dist-linux
+            "$tool" -u "$update_info" "$workdir/squashfs-root" "$out_path"
+          )
+
+          if [ ! -f "dist-linux/$base.zsync" ]; then
+            echo "ERROR: Expected zsync file dist-linux/$base.zsync was not generated" >&2
+            exit 1
+          fi
+
+          (
+            cd dist-linux
+            sha256sum "$base" > "$base.sha256"
+            cat "$base.sha256"
+            ls -lh
+          )
+
+          echo "=== Embedded .upd_info ==="
+          readelf -p .upd_info "$out_path" || true
+
+          echo "=== Root .desktop X-AppImage-* ==="
+          grep '^X-AppImage-' "$workdir/squashfs-root"/*.desktop
+
           echo "filename=$base" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Upload AppImage artifact
         uses: actions/upload-artifact@v7
@@ -71,6 +173,7 @@ jobs:
           name: cleargrid-studio-linux-appimage
           path: |
             dist-linux/*.AppImage
+            dist-linux/*.AppImage.zsync
             dist-linux/*.AppImage.sha256
 
       - name: Attach AppImage to GitHub Release (on tag)
@@ -79,4 +182,5 @@ jobs:
         with:
           files: |
             dist-linux/*.AppImage
+            dist-linux/*.AppImage.zsync
             dist-linux/*.AppImage.sha256
