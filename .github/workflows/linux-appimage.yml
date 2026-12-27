@@ -141,6 +141,10 @@ jobs:
 
           update_info="gh-releases-zsync|kpfkes-dev|cleargrid|latest|ClearGrid*_amd64.AppImage.zsync"
           out_path="$PWD/dist-linux/$base"
+          chmod -R a+rX "$workdir/squashfs-root"
+          if [ -e "$workdir/squashfs-root/AppRun" ]; then
+            chmod a+rx "$workdir/squashfs-root/AppRun"
+          fi
           (
             cd dist-linux
             "$tool" -u "$update_info" "$workdir/squashfs-root" "$out_path"
