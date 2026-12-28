@@ -1360,29 +1360,14 @@ fn parse_cell_xfs(styles_xml: &str) -> Vec<CellStyleSpec> {
     let mut borders_parsed: Vec<String> = Vec::new();
     if let Some(bs) = styles_xml.find("<borders") {
         if let Some(be) = styles_xml[bs..].find("</borders>") {
-            let mut b_rest = &styles_xml[bs..bs + be];
+            let section = &styles_xml[bs..bs + be];
+            let mut b_rest = section.find('>').map(|gt| &section[gt + 1..]).unwrap_or("");
             while let Some(p) = b_rest.find("<border") {
                 let Some(e) = b_rest[p..].find("</border>") else {
                     break;
                 };
                 let body = &b_rest[p..p + e];
-                let side_style = |tag: &str| -> &str {
-                    let needle = format!("<{tag} style=\"");
-                    let Some(sp) = body.find(&needle) else {
-                        return "";
-                    };
-                    let rest = &body[sp + needle.len()..];
-                    let Some(se) = rest.find('"') else {
-                        return "";
-                    };
-                    &rest[..se]
-                };
-                let bname = border_ooxml_to_key(
-                    side_style("top"),
-                    side_style("right"),
-                    side_style("bottom"),
-                    side_style("left"),
-                );
+                let bname = crate::ooxml::parse_border_element_ooxml(body);
                 borders_parsed.push(bname);
                 b_rest = &b_rest[p + e + 9..];
             }
@@ -1483,106 +1468,7 @@ fn parse_cell_xfs(styles_xml: &str) -> Vec<CellStyleSpec> {
 }
 
 fn border_key_to_ooxml(key: &str) -> String {
-    let side = |tag: &str, style: &str| {
-        if style.is_empty() {
-            format!("<{tag}/>")
-        } else {
-            format!("<{tag} style=\"{style}\"/>")
-        }
-    };
-    let (t, r, b, l) = match key {
-        "all" => ("thin", "thin", "thin", "thin"),
-        "thick_box" => ("medium", "medium", "medium", "medium"),
-        "top" => ("thin", "", "", ""),
-        "bottom" => ("", "", "thin", ""),
-        "left" => ("", "", "", "thin"),
-        "right" => ("", "", "", "thin"),
-        "top_bottom" => ("thin", "", "double", ""),
-        s if s.starts_with("e:") => {
-            let spec = &s[2..];
-            let mut tv = "";
-            let mut rv = "";
-            let mut bv = "";
-            let mut lv = "";
-            let bytes = spec.as_bytes();
-            let mut i = 0;
-            while i < bytes.len() {
-                match bytes[i] {
-                    b't' => tv = "thin",
-                    b'T' => tv = "medium",
-                    b'r' => rv = "thin",
-                    b'R' => rv = "medium",
-                    b'b' => {
-                        if i + 1 < bytes.len() && bytes[i + 1] == b'd' {
-                            bv = "double";
-                            i += 1;
-                        } else {
-                            bv = "thin";
-                        }
-                    }
-                    b'B' => bv = "medium",
-                    b'l' => lv = "thin",
-                    b'L' => lv = "medium",
-                    _ => {}
-                }
-                i += 1;
-            }
-            (tv, rv, bv, lv)
-        }
-        _ => ("", "", "", ""),
-    };
-    format!(
-        "<border>{}{}{}{}<diagonal/></border>",
-        side("left", l),
-        side("right", r),
-        side("top", t),
-        side("bottom", b),
-    )
-}
-
-fn border_ooxml_to_key(t: &str, r: &str, b: &str, l: &str) -> String {
-    let norm = |s: &str| match s {
-        "medium" | "thick" => 2u8,
-        "double" => 3u8,
-        "" | "none" => 0u8,
-        _ => 1u8,
-    };
-    let (tn, rn, bn, ln) = (norm(t), norm(r), norm(b), norm(l));
-    match (tn, rn, bn, ln) {
-        (0, 0, 0, 0) => "none".to_owned(),
-        (1, 1, 1, 1) => "all".to_owned(),
-        (2, 2, 2, 2) => "thick_box".to_owned(),
-        (1, 0, 0, 0) => "top".to_owned(),
-        (0, 0, 1, 0) => "bottom".to_owned(),
-        (0, 0, 0, 1) => "left".to_owned(),
-        (0, 1, 0, 0) => "right".to_owned(),
-        (1, 0, 3, 0) => "top_bottom".to_owned(),
-        _ => {
-            let mut out = String::from("e:");
-            match tn {
-                1 => out.push('t'),
-                2 => out.push('T'),
-                _ => {}
-            }
-            match rn {
-                1 => out.push('r'),
-                2 => out.push('R'),
-                _ => {}
-            }
-            match bn {
-                1 => out.push('b'),
-                2 => out.push('B'),
-                3 => out.push_str("bd"),
-                _ => {}
-            }
-            match ln {
-                1 => out.push('l'),
-                2 => out.push('L'),
-                _ => {}
-            }
-            if out.len() == 2 { "none".to_owned() } else { out }
-        }
-    }
+    crate::ooxml::border_key_to_ooxml(key)
 }
 
 fn build_comments_vml(comments: &[SheetComment]) -> String {

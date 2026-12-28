@@ -20,12 +20,49 @@
   };
 
   const TABS = ["Home", "Insert", "Draw", "Page Layout", "Formulas", "Data", "Review", "View", "Automate", "Help"];
-  const SWATCHES = [
-    "#000000", "#191C1E", "#4B5563", "#9CA3AF", "#E5E7EB", "#FFFFFF",
-    "#0F7643", "#16A34A", "#DCFCE7", "#2563EB", "#60A5FA", "#DBEAFE",
-    "#D97706", "#F59E0B", "#FEF3C7", "#DC2626", "#F87171", "#FEE2E2",
-    "#7C3AED", "#A78BFA", "#EDE9FE", "#0D9488", "#F97316", "#EC4899",
+  // Unified 4-tier palette (ClearGrid original calibrated swatches):
+  // Row 0 = 10 base theme colors; Rows 1..5 = 5 calibrated tints/shades => 10x6 = 60 swatches.
+  const THEME_COLORS_GRID = [
+    // Row 0: Base
+    "#FFFFFF", "#111827", "#E5E7EB", "#334155", "#0F7643", "#2563EB", "#D97706", "#DC2626", "#7C3AED", "#0D9488",
+    // Row 1: Lightest tint
+    "#F9FAFB", "#4B5563", "#D1D5DB", "#E2E8F0", "#DCFCE7", "#DBEAFE", "#FEF3C7", "#FEE2E2", "#EDE9FE", "#CCFBF1",
+    // Row 2: Light tint
+    "#F3F4F6", "#374151", "#9CA3AF", "#CBD5E1", "#BBF7D0", "#BFDBFE", "#FDE68A", "#FECACA", "#DDD6FE", "#99F6E4",
+    // Row 3: Medium tint
+    "#E5E7EB", "#1F2937", "#6B7280", "#94A3B8", "#86EFAC", "#93C5FD", "#FCD34D", "#FCA5A5", "#C4B5FD", "#5EEAD4",
+    // Row 4: Shade
+    "#D1D5DB", "#0F172A", "#4B5563", "#64748B", "#16A34A", "#3B82F6", "#F59E0B", "#EF4444", "#8B5CF6", "#14B8A6",
+    // Row 5: Darkest shade
+    "#9CA3AF", "#000000", "#374151", "#1E293B", "#064E3B", "#1E3A8A", "#78350F", "#7F1D1D", "#4C1D95", "#134E4A",
   ];
+  const STANDARD_COLORS = [
+    "#991B1B", "#DC2626", "#EA580C", "#EAB308", "#84CC16",
+    "#16A34A", "#06B6D4", "#2563EB", "#1E3A8A", "#7C3AED",
+  ];
+  const LINE_STYLES = [
+    { id: "none", labelKey: "bstyle_none", width: 0, dash: "" },
+    { id: "hair", labelKey: "bstyle_hair", width: 1, dash: "1,1" },
+    { id: "dotted", labelKey: "bstyle_dotted", width: 1.2, dash: "2,2" },
+    { id: "dashDotDot", labelKey: "bstyle_dash_dot_dot", width: 1.3, dash: "6,2,1.5,2,1.5,2" },
+    { id: "dashDot", labelKey: "bstyle_dash_dot", width: 1.3, dash: "6,2,1.5,2" },
+    { id: "dashed", labelKey: "bstyle_dashed", width: 1.3, dash: "5,3" },
+    { id: "thin", labelKey: "bstyle_thin", width: 1.2, dash: "" },
+    { id: "mediumDashDotDot", labelKey: "bstyle_med_ddd", width: 2.2, dash: "7,2.5,1.5,2.5,1.5,2.5" },
+    { id: "slantDashDot", labelKey: "bstyle_slant_dd", width: 2.2, dash: "8,2,2,2" },
+    { id: "mediumDashDot", labelKey: "bstyle_med_dd", width: 2.2, dash: "7,2.5,1.5,2.5" },
+    { id: "mediumDashed", labelKey: "bstyle_med_dash", width: 2.2, dash: "6,3" },
+    { id: "medium", labelKey: "bstyle_medium", width: 2.5, dash: "" },
+    { id: "thick", labelKey: "bstyle_thick", width: 3.5, dash: "" },
+    { id: "double", labelKey: "bstyle_double", width: 3, dash: "", dbl: true },
+  ];
+  const BORDER_GLYPH_MAP = {
+    bottom: "g-bottom", top: "g-top", left: "g-left", right: "g-right",
+    none: "g-none", all: "g-all", outside: "g-outside", thick_box: "g-thick",
+    double_bottom: "g-double-bottom", thick_bottom: "g-thick-bottom",
+    top_thin_bottom_thin: "g-top-thin-bottom", top_thick_bottom: "g-top-thick-bottom",
+    top_bottom: "g-tb", inside: "g-inside",
+  };
   const SYMBOLS = ["±", "×", "÷", "≈", "≠", "≤", "≥", "∞", "√", "∑", "∏", "π", "Δ", "α", "β", "γ", "€", "£", "¥", "₴", "$", "¢", "©", "®", "™", "°", "→", "←", "↑", "↓", "✓", "★"];
   const FMT_PRESETS = {
     General: ["general"],
@@ -66,9 +103,23 @@
     formulaFocused: false,
     fnAc: null, // { items, idx, sig, x, y }
     ctxMenu: null, // { x, y }
-    colorPop: null, // { kind: "bg"|"fg", x, y }
+    colorPop: null, // { kind: "bg"|"fg"|"border", x, y }
     filterPop: null, // { col, x, y }
     borderPop: null, // { x, y }
+    borderSubmenu: null, // "color" | "style" | null
+    borderLineStyle: "thin",
+    borderLineColor: "#1E293B",
+    borderDrawMode: null, // null | "pencil" | "grid" | "eraser"
+    borderDrawDrag: null, // { r0, c0, r1, c1 }
+    lastBorderStyle: "all",
+    lastBgColor: "#FEF08A",
+    lastFgColor: "#DC2626",
+    lastMergeMode: "merge_center",
+    numFmtPop: null, // { x, y }
+    freezePop: null, // { x, y }
+    mergePop: null, // { x, y }
+    palHexOpen: false,
+    palHexValue: "#0F7643",
     sheetListOpen: false,
     gridScrollTop: 0,
     gridScrollLeft: 0,
@@ -399,7 +450,162 @@
     state.ctxMenu = null;
     state.colorPop = null;
     state.borderPop = null;
+    state.borderSubmenu = null;
+    state.numFmtPop = null;
+    state.freezePop = null;
+    state.mergePop = null;
+    state.palHexOpen = false;
     state.sheetListOpen = false;
+  }
+
+  function isCellInMerge(snap, r, c) {
+    if (!snap || !snap.cells) return false;
+    for (const cell of snap.cells) {
+      if (cell.mergedSpan) {
+        const [rs, cs] = cell.mergedSpan;
+        if (r >= cell.row && r < cell.row + rs && c >= cell.col && c < cell.col + cs) return true;
+      }
+    }
+    return false;
+  }
+
+  function numFmtLabel(fmt) {
+    const map = {
+      general: "fmt_general",
+      number2: "fmt_number",
+      number0: "fmt_number",
+      comma: "fmt_comma",
+      currency: "fmt_currency",
+      accounting: "fmt_accounting",
+      date: "fmt_short_date",
+      short_date: "fmt_short_date",
+      long_date: "fmt_long_date",
+      time: "fmt_time",
+      percent: "fmt_percent",
+      percent1: "fmt_percent",
+      percent2: "fmt_percent",
+      fraction: "fmt_fraction",
+      scientific: "fmt_scientific",
+      text: "fmt_text",
+      custom: "fmt_custom",
+    };
+    return t(map[fmt || "general"] || "fmt_general");
+  }
+
+  function formatThousandsJs(v, dec) {
+    const neg = v < 0;
+    const parts = Math.abs(v).toFixed(dec).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return (neg ? "-" : "") + parts.join(".");
+  }
+
+  function serialToDateParts(serial) {
+    const days = Math.floor(serial);
+    if (days <= 0) return null;
+    const adj = days >= 60 ? days - 1 : days;
+    const z = adj + 719468 - 25568;
+    const era = Math.floor((z >= 0 ? z : z - 146096) / 146097);
+    const doe = z - era * 146097;
+    const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+    let y = yoe + era * 400;
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    const mp = Math.floor((5 * doy + 2) / 153);
+    const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
+    const m = mp < 10 ? mp + 3 : mp - 9;
+    if (m <= 2) y += 1;
+    const wd = ((adj % 7) + 7) % 7;
+    return { y, m, d, wd };
+  }
+
+  function formatFractionJs(v) {
+    if (!Number.isFinite(v)) return "#NUM!";
+    const neg = v < 0;
+    const abs = Math.abs(v);
+    const whole = Math.floor(abs);
+    const frac = abs - whole;
+    if (frac < 1e-6) return (neg ? "-" : "") + String(whole);
+    let bestN = 0, bestD = 1, bestErr = Infinity;
+    for (let d = 1; d <= 99; d++) {
+      const n = Math.round(frac * d);
+      if (n === 0 || n === d) continue;
+      const err = Math.abs(frac - n / d);
+      if (err < bestErr - 1e-12) {
+        bestErr = err; bestN = n; bestD = d;
+        if (err < 1e-6) break;
+      }
+    }
+    if (bestN === 0) return (neg ? "-" : "") + String(whole);
+    const sign = neg ? "-" : "";
+    return whole === 0 ? `${sign}${bestN}/${bestD}` : `${sign}${whole} ${bestN}/${bestD}`;
+  }
+
+  function formatLiveSample(numVal, rawText, fmtId) {
+    const hasNum = Number.isFinite(numVal);
+    const v = hasNum ? (numVal === 0 ? 0 : numVal) : 1234.56;
+    if (fmtId === "text") return hasNum ? String(numVal) : String(rawText || "1234.56");
+    if (fmtId === "general") {
+      if (!hasNum) return String(rawText || "General");
+      if (Math.abs(v - Math.round(v)) < 1e-10 && Math.abs(v) < 1e12) return String(Math.round(v));
+      return Number(v.toPrecision(12)).toString();
+    }
+    if (fmtId === "number2") return formatThousandsJs(v, 2);
+    if (fmtId === "currency") return v < 0 ? `-$${formatThousandsJs(-v, 2)}` : `$${formatThousandsJs(v, 2)}`;
+    if (fmtId === "accounting") {
+      if (Math.abs(v) < 1e-12) return "$ -";
+      return v < 0 ? `$ (${formatThousandsJs(-v, 2)})` : `$ ${formatThousandsJs(v, 2)}`;
+    }
+    if (fmtId === "short_date" || fmtId === "date") {
+      const serial = v >= 1 && v < 2958466 ? v : 45658;
+      const dp = serialToDateParts(serial);
+      if (!dp) return "1/1/2025";
+      return `${dp.m}/${dp.d}/${dp.y}`;
+    }
+    if (fmtId === "long_date") {
+      const serial = v >= 1 && v < 2958466 ? v : 45658;
+      const dp = serialToDateParts(serial);
+      const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const mons = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+      if (!dp) return "Wednesday, January 1, 2025";
+      return `${days[dp.wd]}, ${mons[dp.m - 1]} ${dp.d}, ${dp.y}`;
+    }
+    if (fmtId === "time") {
+      const frac = Math.abs(v - Math.floor(v));
+      const totalMin = Math.round(frac * 1440);
+      const hh = String(Math.floor(totalMin / 60) % 24).padStart(2, "0");
+      const mm = String(totalMin % 60).padStart(2, "0");
+      return `${hh}:${mm}`;
+    }
+    if (fmtId === "percent") return `${(v * 100).toFixed(2)}%`;
+    if (fmtId === "fraction") return formatFractionJs(v);
+    if (fmtId === "scientific") return v.toExponential(2).replace("e+", "E+").replace("e-", "E-");
+    return String(v);
+  }
+
+  function activeNumericValue() {
+    const ac = activeCell();
+    if (!ac) return { hasNum: false, num: NaN, raw: "" };
+    const candidates = [ac.display, ac.raw];
+    for (const c of candidates) {
+      if (c == null) continue;
+      const cleaned = String(c).trim().replace(/^\$\s*/, "").replace(/,/g, "");
+      if (!cleaned) continue;
+      if (cleaned.endsWith("%")) {
+        const n = Number(cleaned.slice(0, -1));
+        if (Number.isFinite(n)) return { hasNum: true, num: n / 100, raw: ac.raw || "" };
+      }
+      const n = Number(cleaned);
+      if (Number.isFinite(n)) return { hasNum: true, num: n, raw: ac.raw || "" };
+    }
+    return { hasNum: false, num: NaN, raw: ac.raw || "" };
+  }
+
+  function clampPopupPos(x, y, popW, popH) {
+    const pad = 8;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    const left = Math.max(pad, Math.min(x, vw - popW - pad));
+    const top = Math.max(pad, Math.min(y, vh - popH - pad));
+    return { left, top };
   }
 
   // Optimistically move the active cell so a keystroke arriving before the
@@ -431,6 +637,19 @@
   }
 
   window.addEventListener("mouseup", () => {
+    if (state.borderDrawDrag) {
+      const d = state.borderDrawDrag;
+      state.borderDrawDrag = null;
+      const r0 = Math.min(d.r0, d.r1), r1 = Math.max(d.r0, d.r1);
+      const c0 = Math.min(d.c0, d.c1), c1 = Math.max(d.c0, d.c1);
+      const mode = state.borderDrawMode === "grid" ? "all" : "outside";
+      if (state.borderDrawMode === "eraser") {
+        runCmd("home.border_draw_range", { r0, c0, r1, c1, mode: "none" });
+      } else {
+        runCmd("home.border_draw_range", { r0, c0, r1, c1, mode, lineStyle: state.borderLineStyle, color: state.borderLineColor });
+      }
+      return;
+    }
     if (state.draggingSel) {
       const d = state.draggingSel;
       state.draggingSel = null;
@@ -799,10 +1018,7 @@
           </div>
         </div><div class="rib-group-foot">${esc(t("grp_show"))}</div></div>
         <div class="rib-group"><div class="rib-group-body">
-          <button class="rib-big" data-cmd="view.freeze_top_row">${ic("freeze")}<span>${brText(t("freeze_top"))}</span></button>
-          <button class="rib-big" data-cmd="view.freeze_first_col">${ic("freeze")}<span>${brText(t("freeze_col"))}</span></button>
-          <button class="rib-big" data-cmd="view.freeze_panes">${ic("freeze")}<span>${brText(t("freeze_sel"))}</span></button>
-          <button class="rib-sm" style="align-self:center" data-cmd="view.unfreeze">${esc(t("unfreeze"))}</button>
+          <button class="rib-big ${(s.freezeRows > 0 || s.freezeCols > 0) ? "active" : ""}" data-open-freeze="1">${ic("freeze")}<span>${brText(t("freeze_panes"))} ▾</span></button>
         </div><div class="rib-group-foot">${esc(t("grp_window"))}</div></div>
         <div class="rib-group"><div class="rib-group-body">
           <button class="rib-big" data-cmd="view.zoom" data-arg-value="100">${ic("search")}<span>100%</span></button>
@@ -857,9 +1073,18 @@
             <button class="rib-ico ${ac.underline ? "active" : ""}" title="${esc(t("underline_tip"))}" data-cmd="home.underline"><u>U</u></button>
             <button class="rib-ico ${ac.strikethrough ? "active" : ""}" title="${esc(t("strike_tip"))}" data-cmd="home.strike"><s>S</s></button>
             <div class="rib-sep-v"></div>
-            <button class="rib-ico" title="${esc(t("borders_tip"))}" data-open-border="1">${ic("borders")}<span style="font-size:8px;margin-left:1px">▾</span></button>
-            <button class="rib-ico" title="${esc(t("fill_tip"))}" data-open-color="bg">${ic("fill")}<span class="color-bar" style="background:${ac.bgColor || "#FEF08A"}"></span></button>
-            <button class="rib-ico" title="${esc(t("fg_tip"))}" data-open-color="fg"><b style="font-size:12px">A</b><span class="color-bar" style="background:${ac.fgColor || "#DC2626"}"></span></button>
+            <div class="rib-split ${state.borderDrawMode ? "active" : ""}" title="${esc(t("borders_tip"))}">
+              <button class="rib-split-main" data-cmd="home.border" data-arg-style="${esc(state.lastBorderStyle)}" data-arg-line-style="${esc(state.borderLineStyle)}" data-arg-color="${esc(state.borderLineColor)}"><span class="border-glyph ${BORDER_GLYPH_MAP[state.lastBorderStyle] || "g-all"}" style="width:12px;height:12px"></span></button>
+              <button class="rib-split-caret" data-open-border="1" aria-label="${esc(t("borders_tip"))}">▾</button>
+            </div>
+            <div class="rib-split" title="${esc(t("fill_tip"))}">
+              <button class="rib-split-main" data-cmd="home.bg_color" data-arg-color="${esc(state.lastBgColor)}">${ic("fill")}<span class="color-bar" style="background:${esc(state.lastBgColor)}"></span></button>
+              <button class="rib-split-caret" data-open-color="bg" aria-label="${esc(t("fill_tip"))}">▾</button>
+            </div>
+            <div class="rib-split" title="${esc(t("fg_tip"))}">
+              <button class="rib-split-main" data-cmd="home.fg_color" data-arg-color="${esc(state.lastFgColor)}"><b style="font-size:12px">A</b><span class="color-bar" style="background:${esc(state.lastFgColor)}"></span></button>
+              <button class="rib-split-caret" data-open-color="fg" aria-label="${esc(t("fg_tip"))}">▾</button>
+            </div>
           </div>
         </div>
       </div><div class="rib-group-foot">${esc(t("grp_font"))}<button class="rib-launcher" title="${esc(t("mod_fmt_title"))} — ${esc(t("mod_fmt_font"))}" data-open-fmt="Font">↘</button></div></div>
@@ -878,7 +1103,10 @@
             <button class="rib-ico ${ac.hAlign === "center" ? "active" : ""}" title="${esc(t("align_center"))}" data-cmd="home.align_h" data-arg-value="center">${ic("alignC")}</button>
             <button class="rib-ico ${ac.hAlign === "right" ? "active" : ""}" title="${esc(t("align_right"))}" data-cmd="home.align_h" data-arg-value="right">${ic("alignR")}</button>
             <div class="rib-sep-v"></div>
-            <button class="rib-sm" data-cmd="home.merge">${ic("merge")} ${esc(t("merge_center"))}</button>
+            <div class="rib-split ${isCellInMerge(s, s.activeRow, s.activeCol) ? "active" : ""}">
+              <button class="rib-split-main ${isCellInMerge(s, s.activeRow, s.activeCol) ? "active" : ""}" style="padding:0 5px" data-cmd="home.merge" data-arg-mode="${esc(state.lastMergeMode)}">${ic("merge")}<span>${esc(t("merge_center"))}</span></button>
+              <button class="rib-split-caret" data-open-merge="1" aria-label="${esc(t("merge_center"))}">▾</button>
+            </div>
           </div>
         </div>
       </div><div class="rib-group-foot">${esc(t("grp_alignment"))}<button class="rib-launcher" title="${esc(t("mod_fmt_title"))} — ${esc(t("mod_fmt_align"))}" data-open-fmt="Alignment">↘</button></div></div>
@@ -886,9 +1114,9 @@
       <div class="rib-group"><div class="rib-group-body">
         <div class="rib-col">
           <div class="rib-row">
-            <select class="rib-select" id="rib-num-fmt" style="width:108px">
-              ${[["general", t("fmt_general")], ["currency", t("fmt_accounting")], ["number2", t("fmt_number")], ["percent", t("fmt_percent")], ["comma", t("fmt_comma")], ["date", t("fmt_date")], ["time", t("fmt_time")]].map(([k, l]) => `<option value="${k}" ${(ac.numFmt || "general") === k ? "selected" : ""}>${esc(l)}</option>`).join("")}
-            </select>
+            <button class="numfmt-trigger" id="rib-num-fmt-btn" data-open-numfmt="1">
+              <span>${esc(numFmtLabel(ac.numFmt || "general"))}</span><span style="font-size:8px;color:var(--text-muted)">▾</span>
+            </button>
           </div>
           <div class="rib-row">
             <button class="rib-ico" title="${esc(t("currency_tip"))}" data-cmd="home.currency"><b>$</b></button>
@@ -918,7 +1146,7 @@
           <button class="rib-sm" data-cmd="home.fill_down">↓ ${esc(t("fill_down"))}</button>
           <button class="rib-sm" data-cmd="home.clear_contents">${ic("x")} ${esc(t("clear"))}</button>
         </div>
-        <button class="rib-big" data-cmd="data.filter_toggle">${ic("filter")}<span>${brText(t("sort_filter"))}</span></button>
+        <button class="rib-big ${s.filterRange ? "active" : ""}" data-cmd="data.filter_toggle">${ic("filter")}<span>${brText(t("sort_filter"))}</span></button>
         <button class="rib-big" data-open-modal="find">${ic("search")}<span>${brText(t("find_select"))}</span></button>
       </div><div class="rib-group-foot">${esc(t("grp_editing"))}</div></div>`;
   }
@@ -930,51 +1158,137 @@
     return "";
   }
 
-  function parseBorderSides(key) {
-    const sides = { t: false, r: false, b: false, l: false };
-    if (!key || key === "none") return sides;
-    if (key === "all" || key === "thick_box" || key === "outside") return { t: true, r: true, b: true, l: true };
-    if (key === "top") { sides.t = true; return sides; }
-    if (key === "bottom") { sides.b = true; return sides; }
-    if (key === "left") { sides.l = true; return sides; }
-    if (key === "right") { sides.r = true; return sides; }
-    if (key === "top_bottom") { sides.t = true; sides.b = true; return sides; }
+  function borderEdgeWeight(edge) {
+    if (!edge || !edge.style || edge.style === "none") return 0;
+    switch (edge.style) {
+      case "hair": return 0.7;
+      case "dotted": return 1.0;
+      case "dashed": return 1.1;
+      case "dashDot": return 1.2;
+      case "dashDotDot": return 1.2;
+      case "thin": return 1.3;
+      case "mediumDashed": return 2.0;
+      case "mediumDashDot": return 2.1;
+      case "mediumDashDotDot": return 2.1;
+      case "slantDashDot": return 2.2;
+      case "medium": return 2.6;
+      case "double": return 3.0;
+      case "thick": return 3.6;
+      default: return 1.3;
+    }
+  }
+
+  function borderEdgeMetrics(edge) {
+    if (!edge || !edge.style || edge.style === "none") return null;
+    const color = safeCssColor(edge.color) || "var(--accounting-border,#475569)";
+    const strong = safeCssColor(edge.color) || "var(--accounting-border-strong,#334155)";
+    switch (edge.style) {
+      case "hair": return { w: 1, line: "dotted", color: edge.color ? color : "#94A3B8", off: 0 };
+      case "dotted": return { w: 1, line: "dotted", color, off: 0 };
+      case "dashed": return { w: 1, line: "dashed", color, off: 0 };
+      case "dashDot": return { w: 1, line: "dashed", color, off: 0 };
+      case "dashDotDot": return { w: 1, line: "dotted", color, off: 0 };
+      case "mediumDashed": return { w: 2, line: "dashed", color: strong, off: 0 };
+      case "mediumDashDot": return { w: 2, line: "dashed", color: strong, off: 0 };
+      case "mediumDashDotDot": return { w: 2, line: "dotted", color: strong, off: 0 };
+      case "slantDashDot": return { w: 2, line: "dashed", color: strong, off: 0 };
+      case "medium": return { w: 2, line: "solid", color: strong, off: 0 };
+      case "thick": return { w: 3, line: "solid", color: strong, off: 1 };
+      case "double": return { w: 4, line: "double", color: strong, off: 1 };
+      default: return { w: 1, line: "solid", color, off: 0 };
+    }
+  }
+
+  function borderEdgeToCss(edge) {
+    const m = borderEdgeMetrics(edge);
+    if (!m) return "";
+    return `${m.w}px ${m.line} ${m.color}`;
+  }
+
+  function pickStrongerEdge(a, b) {
+    if (!a) return b || null;
+    if (!b) return a;
+    return borderEdgeWeight(b) > borderEdgeWeight(a) ? b : a;
+  }
+
+  function parseBorderFull(key) {
+    const empty = { t: null, r: null, b: null, l: null, dd: null, du: null };
+    if (!key || key === "none") return empty;
+    const mk = (style, color = "") => ({ style, color });
+    if (key === "all") return { t: mk("thin"), r: mk("thin"), b: mk("thin"), l: mk("thin"), dd: null, du: null };
+    if (key === "thick_box") return { t: mk("medium"), r: mk("medium"), b: mk("medium"), l: mk("medium"), dd: null, du: null };
+    if (key === "outside") return { t: mk("thin"), r: mk("thin"), b: mk("thin"), l: mk("thin"), dd: null, du: null };
+    if (key === "top") return { ...empty, t: mk("thin") };
+    if (key === "bottom") return { ...empty, b: mk("thin") };
+    if (key === "left") return { ...empty, l: mk("thin") };
+    if (key === "right") return { ...empty, r: mk("thin") };
+    if (key === "top_bottom") return { ...empty, t: mk("thin"), b: mk("double") };
+    if (key.startsWith("x:")) {
+      const out = { ...empty };
+      const parts = key.slice(2).split(";");
+      for (const part of parts) {
+        const eq = part.indexOf("=");
+        if (eq < 0) continue;
+        const k = part.slice(0, eq).trim();
+        const v = part.slice(eq + 1).trim();
+        const at = v.indexOf("@");
+        const st = at >= 0 ? v.slice(0, at).trim() : v;
+        const col = at >= 0 ? safeCssColor(v.slice(at + 1).trim()) : "";
+        if (!st || st === "none") continue;
+        if (k === "t" || k === "r" || k === "b" || k === "l" || k === "dd" || k === "du") {
+          out[k] = mk(st, col);
+        }
+      }
+      return out;
+    }
     if (key.startsWith("e:")) {
+      const out = { ...empty };
       const spec = key.slice(2);
       for (let i = 0; i < spec.length; i++) {
         const ch = spec[i];
-        if (ch === "t" || ch === "T") sides.t = true;
-        else if (ch === "r" || ch === "R") sides.r = true;
-        else if (ch === "b") { sides.b = true; if (spec[i + 1] === "d") i++; }
-        else if (ch === "B") sides.b = true;
-        else if (ch === "l" || ch === "L") sides.l = true;
+        if (ch === "t") out.t = mk("thin");
+        else if (ch === "T") out.t = mk("medium");
+        else if (ch === "r") out.r = mk("thin");
+        else if (ch === "R") out.r = mk("medium");
+        else if (ch === "b") {
+          if (spec[i + 1] === "d") { out.b = mk("double"); i++; }
+          else out.b = mk("thin");
+        } else if (ch === "B") out.b = mk("medium");
+        else if (ch === "l") out.l = mk("thin");
+        else if (ch === "L") out.l = mk("medium");
       }
+      return out;
     }
-    return sides;
+    return empty;
   }
 
-  // All custom cell borders are strict 1px rules. Shared seams are owned once
-  // (left cell's right edge / upper cell's bottom edge) so separate-collapse
-  // tables never paint doubled 2px lines at junctions.
   function borderSpecForCell(r, cell, rowSubtotal) {
     const role = accountingBorderRole(r, cell, rowSubtotal);
     if (role === "header") {
-      return { role, t: false, r: false, b: true, l: false, colors: { b: "#CBD5E1" }, bg: "#F8FAFC" };
+      return { role, t: null, r: null, b: { style: "thin", color: "#CBD5E1" }, l: null, dd: null, du: null, bg: "#F8FAFC" };
     }
     if (role === "subtotal") {
-      return { role, t: true, r: false, b: false, l: false, colors: { t: "#CBD5E1" }, bg: "#F8FAFC" };
+      return { role, t: { style: "thin", color: "#CBD5E1" }, r: null, b: null, l: null, dd: null, du: null, bg: "#F8FAFC" };
     }
     if (role === "total") {
-      return { role, t: true, r: false, b: true, l: false, colors: { t: "#94A3B8", b: "#CBD5E1" }, bg: "#F8FAFC" };
+      return { role, t: { style: "thin", color: "#94A3B8" }, r: null, b: { style: "double", color: "#64748B" }, l: null, dd: null, du: null, bg: "#F8FAFC" };
     }
-    const sides = parseBorderSides(cell && cell.border);
-    if (!sides.t && !sides.r && !sides.b && !sides.l) return null;
-    return { role: "", t: sides.t, r: sides.r, b: sides.b, l: sides.l, colors: {}, color: "var(--accounting-border,#475569)" };
+    const full = parseBorderFull(cell && cell.border);
+    if (!full.t && !full.r && !full.b && !full.l && !full.dd && !full.du) return null;
+    return { role: "", ...full };
   }
 
-  function borderSideColor(spec, side) {
-    if (!spec) return "";
-    return (spec.colors && spec.colors[side]) || spec.color || "var(--accounting-border,#475569)";
+  function diagBorderSvgHtml(spec) {
+    if (!spec || (!spec.dd && !spec.du)) return "";
+    const drawLine = (edge, x1, y1, x2, y2) => {
+      if (!edge) return "";
+      const col = safeCssColor(edge.color) || "var(--accounting-border,#475569)";
+      const ls = LINE_STYLES.find((x) => x.id === edge.style);
+      const sw = ls ? ls.width : 1.2;
+      const dash = ls && ls.dash ? ` stroke-dasharray="${ls.dash}"` : "";
+      return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${esc(col)}" stroke-width="${sw}"${dash}/>`;
+    };
+    return `<svg class="diag-border-svg" viewBox="0 0 100 100" preserveAspectRatio="none">${drawLine(spec.dd, 0, 0, 100, 100)}${drawLine(spec.du, 0, 100, 100, 0)}</svg>`;
   }
 
   // Strict allow-list for CSS color values interpolated into style attributes.
@@ -1096,9 +1410,10 @@
     const renderColHdr = (c, frozen) => {
       const w = colWArr[c];
       const isAct = c >= s.selC0 && c <= s.selC1;
+      const freezeColBorder = freezeCols > 0 && c === freezeCols - 1 ? "border-right:2px solid var(--freeze-line,#666666) !important;" : "";
       const st = frozen
-        ? `style="position:sticky;left:${leftAcc}px;z-index:26;width:${w}px;min-width:${w}px"`
-        : `style="width:${w}px;min-width:${w}px"`;
+        ? `style="position:sticky;left:${leftAcc}px;z-index:26;width:${w}px;min-width:${w}px;${freezeColBorder}"`
+        : `style="width:${w}px;min-width:${w}px;${freezeColBorder}"`;
       leftAcc += w;
       return `<th class="col-hdr ${isAct ? "active" : ""}" data-col-hdr="${c}" ${st}>${colLetters(c)}<span class="col-resize" data-resize-col="${c}" title="${esc(t("resize_col_tip"))}"></span></th>`;
     };
@@ -1183,6 +1498,48 @@
       borderSpecCache.set(k, sp);
       return sp;
     };
+    const getRightEdge = (rr, cc) => {
+      if (rr < 0) return null;
+      if (cc < 0) {
+        const sp = getBorderSpec(rr, 0);
+        return sp && sp.l;
+      }
+      const sp = getBorderSpec(rr, cc);
+      const rSp = getBorderSpec(rr, cc + 1);
+      return pickStrongerEdge(sp && sp.r, rSp && rSp.l);
+    };
+    const getBottomEdge = (rr, cc) => {
+      if (cc < 0) return null;
+      if (rr < 0) {
+        const sp = getBorderSpec(0, cc);
+        return sp && sp.t;
+      }
+      const sp = getBorderSpec(rr, cc);
+      const bSp = getBorderSpec(rr + 1, cc);
+      return pickStrongerEdge(sp && sp.b, bSp && bSp.t);
+    };
+    const edgeOverhang = (edge, isStart) => {
+      if (!edge || edge.style === "double") return 1;
+      const m = borderEdgeMetrics(edge);
+      if (!m) return 1;
+      return isStart ? Math.max(1, m.w - m.off) : Math.max(1, 1 + m.off);
+    };
+    const borderEdgeSpanHtml = (orient, edge, anchorPx, startPx, endPx) => {
+      const m = borderEdgeMetrics(edge);
+      if (!m) return "";
+      const posSide = orient === "r" ? "right" : orient === "l" ? "left" : orient === "t" ? "top" : "bottom";
+      const isV = orient === "r" || orient === "l";
+      const startSide = isV ? "top" : "left";
+      const endSide = isV ? "bottom" : "right";
+      const dim = isV ? "width" : "height";
+      const borderProp = isV ? "border-right" : "border-bottom";
+      const bg = m.line === "solid"
+        ? `background:${esc(m.color)};`
+        : (m.line === "double"
+          ? `background:var(--grid-bg,#FFFFFF);${borderProp}:${m.w}px double ${esc(m.color)};`
+          : `${borderProp}:${m.w}px ${m.line} ${esc(m.color)};`);
+      return `<span class="b-edge" style="${posSide}:-${anchorPx}px;${startSide}:-${startPx}px;${endSide}:-${endPx}px;${dim}:${m.w}px;${bg}"></span>`;
+    };
     const renderCellTd = (r, c, frozenLeft) => {
       const cell = map.get(`${r}:${c}`);
       const isAct = r === s.activeRow && c === s.activeCol;
@@ -1240,17 +1597,47 @@
         const specBg = safeCssColor(ownSpec.bg);
         if (specBg) style += `background:${esc(specBg)};`;
       }
-      const rightSpec = getBorderSpec(r, c + 1);
-      const belowSpec = getBorderSpec(r + 1, c);
-      const rightCustom = ownSpec && ownSpec.r ? borderSideColor(ownSpec, "r") : (rightSpec && rightSpec.l ? borderSideColor(rightSpec, "l") : "");
-      const bottomCustom = ownSpec && ownSpec.b ? borderSideColor(ownSpec, "b") : (belowSpec && belowSpec.t ? borderSideColor(belowSpec, "t") : "");
-      if (rightCustom) style += `border-right:1px solid ${esc(rightCustom)} !important;`;
-      if (bottomCustom) style += `border-bottom:1px solid ${esc(bottomCustom)} !important;`;
+      const rightEdge = getRightEdge(r, c);
+      const bottomEdge = getBottomEdge(r, c);
+      const onFreezeBot = s.freezeRows > 0 && r === s.freezeRows - 1;
+      const onFreezeRight = s.freezeCols > 0 && c === s.freezeCols - 1;
+      const onSelEdgeR = multiSel && r >= s.selR0 && r <= s.selR1 && (c === s.selC1 || c === s.selC0 - 1);
+      const onSelEdgeB = multiSel && c >= s.selC0 && c <= s.selC1 && (r === s.selR1 || r === s.selR0 - 1);
+      const onSelEdgeT = multiSel && c >= s.selC0 && c <= s.selC1 && r === s.selR0;
+      const onSelEdgeL = multiSel && r >= s.selR0 && r <= s.selR1 && c === s.selC0;
+      let borderEdgesHtml = "";
+      if (rightEdge && !onFreezeRight && !onSelEdgeR) {
+        const mr = borderEdgeMetrics(rightEdge);
+        const hTop = pickStrongerEdge(getBottomEdge(r - 1, c), getBottomEdge(r - 1, c + 1));
+        const hBot = pickStrongerEdge(getBottomEdge(r, c), getBottomEdge(r, c + 1));
+        borderEdgesHtml += borderEdgeSpanHtml("r", rightEdge, 1 + mr.off, edgeOverhang(hTop, true), edgeOverhang(hBot, false));
+      }
+      if (bottomEdge && !onFreezeBot && !onSelEdgeB) {
+        const mb = borderEdgeMetrics(bottomEdge);
+        const vLeft = pickStrongerEdge(getRightEdge(r, c - 1), getRightEdge(r + 1, c - 1));
+        const vRight = pickStrongerEdge(getRightEdge(r, c), getRightEdge(r + 1, c));
+        borderEdgesHtml += borderEdgeSpanHtml("b", bottomEdge, 1 + mb.off, edgeOverhang(vLeft, true), edgeOverhang(vRight, false));
+      }
       const prevHidden = r > 0 && hiddenRows.has(r - 1);
-      if ((r === 0 || r === rStart || (s.freezeRows > 0 && r === s.freezeRows) || prevHidden) && ownSpec && ownSpec.t) style += `border-top:1px solid ${esc(borderSideColor(ownSpec, "t"))} !important;`;
-      if ((c === 0 || c === cStart || (freezeCols > 0 && c === freezeCols)) && ownSpec && ownSpec.l) style += `border-left:1px solid ${esc(borderSideColor(ownSpec, "l"))} !important;`;
-      if (s.freezeRows > 0 && r === s.freezeRows - 1) style += `border-bottom:2px solid var(--blue);`;
-      if (s.freezeCols > 0 && c === s.freezeCols - 1) style += `border-right:2px solid var(--blue);`;
+      const showTopEdge = (r === 0 || r === rStart || (s.freezeRows > 0 && r === s.freezeRows) || prevHidden) && ownSpec && ownSpec.t;
+      if (showTopEdge && !onSelEdgeT) {
+        const mt = borderEdgeMetrics(ownSpec.t);
+        const vLeft = pickStrongerEdge(getRightEdge(r - 1, c - 1), getRightEdge(r, c - 1));
+        const vRight = pickStrongerEdge(getRightEdge(r - 1, c), getRightEdge(r, c));
+        const anchorT = (r === 0 || (s.freezeRows > 0 && r === s.freezeRows)) ? 0 : Math.max(1, mt.w - mt.off);
+        borderEdgesHtml += borderEdgeSpanHtml("t", ownSpec.t, anchorT, edgeOverhang(vLeft, true), edgeOverhang(vRight, false));
+      }
+      const showLeftEdge = (c === 0 || c === cStart || (freezeCols > 0 && c === freezeCols)) && ownSpec && ownSpec.l;
+      if (showLeftEdge && !onSelEdgeL) {
+        const ml = borderEdgeMetrics(ownSpec.l);
+        const hTop = pickStrongerEdge(getBottomEdge(r - 1, c - 1), getBottomEdge(r - 1, c));
+        const hBot = pickStrongerEdge(getBottomEdge(r, c - 1), getBottomEdge(r, c));
+        const anchorL = (c === 0 || (freezeCols > 0 && c === freezeCols)) ? 0 : Math.max(1, ml.w - ml.off);
+        borderEdgesHtml += borderEdgeSpanHtml("l", ownSpec.l, anchorL, edgeOverhang(hTop, true), edgeOverhang(hBot, false));
+      }
+      if (borderEdgesHtml) classes.push("has-b-edge");
+      if (onFreezeBot) style += `border-bottom:2px solid var(--freeze-line,#666666) !important;`;
+      if (onFreezeRight) style += `border-right:2px solid var(--freeze-line,#666666) !important;`;
 
       const hAlign = cell && cell.hAlign !== "auto" ? cell.hAlign : (cell && (cell.kind === "number" || cell.kind === "array") ? "right" : cell && cell.kind === "bool" ? "center" : "left");
       let inner = "";
@@ -1273,6 +1660,8 @@
         inner += `<div class="cell-inner ${hAlign}">${iconHtml}<span class="cell-text">${disp}</span></div>`;
       }
       if (cell && cell.comment) inner += `<span class="comment-tri" title="${esc(cell.comment)}"></span>`;
+      if (borderEdgesHtml) inner += borderEdgesHtml;
+      if (ownSpec && (ownSpec.dd || ownSpec.du)) inner += diagBorderSvgHtml(ownSpec);
       if (cell && cell.inFilterRow) inner += `<button class="filter-arrow" data-filter-col="${c}" title="${esc(t("filter_col_tip"))}">▾</button>`;
       if (isAct && state.editing && state.editing.row === r && state.editing.col === c) {
         inner += `<input id="inline-editor" class="inline-editor" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(state.editing.text)}">`;
@@ -1286,7 +1675,8 @@
       const isRowAct = r >= s.selR0 && r <= s.selR1;
       tbody += `<tr style="height:${rh}px">`;
       if (s.settings.showHeadings) {
-        tbody += `<th class="row-hdr ${isRowAct ? "active" : ""}" data-row-hdr="${r}">${r + 1}</th>`;
+        const freezeRowStyle = s.freezeRows > 0 && r === s.freezeRows - 1 ? ` style="border-bottom:2px solid var(--freeze-line,#666666) !important"` : "";
+        tbody += `<th class="row-hdr ${isRowAct ? "active" : ""}" data-row-hdr="${r}"${freezeRowStyle}>${r + 1}</th>`;
       }
       let fLeft = s.settings.showHeadings ? 38 : 0;
       for (let c = 0; c < freezeCols; c++) {
@@ -1400,7 +1790,7 @@
 
     return `<div class="grid-shell ${showRuler ? "rulers-on" : ""}">
       ${rulerHtml}
-      <div class="grid-container" id="grid-scroll">
+      <div class="grid-container ${state.borderDrawMode ? `border-mode-${state.borderDrawMode}` : ""}" id="grid-scroll">
         <table class="grid-table ${s.settings.showGridlines ? "" : "no-gridlines"}" style="width:${totalTableW}px;min-width:${totalTableW}px"><colgroup id="grid-colgroup">${colgroup}</colgroup><thead id="grid-thead">${thead}</thead><tbody id="grid-tbody">${tbody}</tbody></table>
         <svg class="trace-overlay" id="trace-overlay"></svg>
         ${charts}
@@ -1442,14 +1832,28 @@
               <label><input type="checkbox" id="fmt-italic" ${ac.italic ? "checked" : ""}> ${esc(t("mod_italic"))}</label>
               <label><input type="checkbox" id="fmt-under" ${ac.underline ? "checked" : ""}> ${esc(t("mod_under"))}</label>
               <label><input type="checkbox" id="fmt-strike" ${ac.strikethrough ? "checked" : ""}> ${esc(t("mod_strike"))}</label>
+            </div>
+            <div style="margin-top:10px">
+              <div style="font-size:11px;font-weight:600;margin-bottom:4px">${esc(t("fg_tip"))}</div>
+              ${renderColorPaletteHtml({ kind: "fg", inline: true, selectedColor: ac.fgColor || "" })}
             </div>` : state.fmtTab === "Alignment" ? `
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
               <label>${esc(t("mod_halign"))}<select class="field-input" id="fmt-halign">${["auto", "left", "center", "right"].map((a) => `<option ${ac.hAlign === a ? "selected" : ""}>${a}</option>`).join("")}</select></label>
               <label>${esc(t("mod_valign"))}<select class="field-input" id="fmt-valign">${["top", "middle", "bottom"].map((a) => `<option ${ac.vAlign === a ? "selected" : ""}>${a}</option>`).join("")}</select></label>
               <label><input type="checkbox" id="fmt-wrap" ${ac.wrap ? "checked" : ""}> ${esc(t("wrap_text"))}</label>
             </div>` : state.fmtTab === "Border" ? `
-            <div class="chip-row">${[["all", t("border_all")], ["outside", t("border_outside")], ["thick_box", t("border_thick_box")], ["inside", t("border_inside")], ["top", t("border_top")], ["bottom", t("border_bottom")], ["left", t("border_left")], ["right", t("border_right")], ["top_bottom", t("border_top_bottom")], ["none", t("border_none")]].map(([b, lbl]) => `<button class="chip ${(ac.border || "none") === b ? "active" : ""}" data-cmd="home.border" data-arg-style="${b}">${esc(lbl)}</button>`).join("")}</div>` : state.fmtTab === "Fill" ? `
-            <div class="swatch-grid" style="grid-template-columns:repeat(8,1fr)">${SWATCHES.map((c) => `<button class="swatch" style="background:${c};width:100%;height:28px" data-cmd="home.bg_color" data-arg-color="${c}"></button>`).join("")}</div>` : `
+            <div style="display:grid;grid-template-columns:1fr 220px;gap:14px">
+              <div>
+                <div class="chip-row">${[["all", t("border_all")], ["outside", t("border_outside")], ["thick_box", t("border_thick_box")], ["inside", t("border_inside")], ["inside_h", t("border_inside_h")], ["inside_v", t("border_inside_v")], ["top", t("border_top")], ["bottom", t("border_bottom")], ["double_bottom", t("border_double_bottom")], ["thick_bottom", t("border_thick_bottom")], ["left", t("border_left")], ["right", t("border_right")], ["top_thin_bottom_thin", t("border_top_thin_bottom")], ["top_thick_bottom", t("border_top_thick_bottom")], ["top_bottom", t("border_top_double_bottom")], ["diag_down", t("border_diag_down")], ["diag_up", t("border_diag_up")], ["none", t("border_none")]].map(([b, lbl]) => `<button class="chip ${(ac.border || "none") === b ? "active" : ""}" data-border-preset="${b}" data-border-no-close="1">${esc(lbl)}</button>`).join("")}</div>
+                <div style="margin-top:8px;font-size:11px;font-weight:600">${esc(t("border_line_style"))}</div>
+                <div style="max-height:150px;overflow:auto;border:1px solid var(--ribbon-border);border-radius:6px;padding:3px;margin-top:4px">${renderLineStyleListHtml(false)}</div>
+              </div>
+              <div>
+                <div style="font-size:11px;font-weight:600;margin-bottom:4px">${esc(t("border_line_color"))}</div>
+                ${renderColorPaletteHtml({ kind: "border", inline: true, selectedColor: state.borderLineColor })}
+              </div>
+            </div>` : state.fmtTab === "Fill" ? `
+            ${renderColorPaletteHtml({ kind: "bg", inline: true, selectedColor: ac.bgColor || "" })}` : `
             <div><label style="display:flex;align-items:center;gap:8px"><input type="checkbox" ${s.protected ? "checked" : ""} data-toggle-cmd="review.protect_toggle"> ${esc(t("mod_protect_lbl", { s: s.activeSheet }))}</label></div>`}
         </div>
         <div class="modal-foot"><button class="btn-secondary" data-close-modal="1">${esc(t("opt_cancel"))}</button><button class="btn-primary" id="btn-apply-fmt">${esc(t("opt_ok"))}</button></div>
@@ -1624,10 +2028,9 @@
   function renderContextMenu() {
     if (!state.ctxMenu) return "";
     const { x, y, kind, index } = state.ctxMenu;
-    const left = Math.max(0, Math.min(x, window.innerWidth - 240));
-    const top = Math.max(0, Math.min(y, window.innerHeight - 360));
     if (kind === "row") {
-      return `<div class="ctx-wrap" style="left:${left}px;top:${top}px">
+      const pos = clampPopupPos(x, y, 228, 128);
+      return `<div class="ctx-wrap" style="left:${pos.left}px;top:${pos.top}px">
         <div class="ctx-menu">
           <button class="ctx-item" data-cmd="home.insert_row" data-arg-row="${index}" data-close-ctx="1"><span>${esc(t("ctx_insert_row"))}</span></button>
           <button class="ctx-item" data-cmd="home.delete_row" data-arg-row="${index}" data-close-ctx="1"><span>${esc(t("ctx_delete_row"))}</span></button>
@@ -1637,7 +2040,8 @@
       </div>`;
     }
     if (kind === "col") {
-      return `<div class="ctx-wrap" style="left:${left}px;top:${top}px">
+      const pos = clampPopupPos(x, y, 228, 128);
+      return `<div class="ctx-wrap" style="left:${pos.left}px;top:${pos.top}px">
         <div class="ctx-menu">
           <button class="ctx-item" data-cmd="home.insert_col" data-arg-col="${index}" data-close-ctx="1"><span>${esc(t("ctx_insert_col"))}</span></button>
           <button class="ctx-item" data-cmd="home.delete_col" data-arg-col="${index}" data-close-ctx="1"><span>${esc(t("ctx_delete_col"))}</span></button>
@@ -1647,24 +2051,46 @@
       </div>`;
     }
     const ac = activeCell() || {};
-    const showMini = state.snap.settings.showMiniToolbar !== false;
-    return `<div class="ctx-wrap" style="left:${Math.min(x, window.innerWidth - 240)}px;top:${Math.min(y, window.innerHeight - 360)}px">
+    const s = state.snap;
+    const showMini = s.settings.showMiniToolbar !== false;
+    const pos = clampPopupPos(x, y, showMini ? 336 : 228, showMini ? 390 : 320);
+    const inMerge = isCellInMerge(s, s.activeRow, s.activeCol);
+    return `<div class="ctx-wrap" style="left:${pos.left}px;top:${pos.top}px">
       ${showMini ? `<div class="mini-tb">
         <div class="rib-row">
-          <select class="rib-select" id="ctx-font" style="width:82px">${["Inter", "Segoe UI", "Calibri"].map((f) => `<option ${(ac.fontFamily || "Inter") === f ? "selected" : ""}>${f}</option>`).join("")}</select>
-          <button class="rib-ico ${ac.bold ? "active" : ""}" data-cmd="home.bold"><b>B</b></button>
-          <button class="rib-ico ${ac.italic ? "active" : ""}" data-cmd="home.italic"><i>I</i></button>
-          <button class="rib-ico" data-open-color="bg">${ic("fill")}</button>
-          <button class="rib-ico" data-open-color="fg"><b style="color:var(--coral)">A</b></button>
+          <select class="rib-select" id="ctx-font" style="width:88px">${["Inter", "Segoe UI", "Calibri", "Arial", "Consolas"].map((f) => `<option ${(ac.fontFamily || "Inter") === f ? "selected" : ""}>${f}</option>`).join("")}</select>
+          <select class="rib-select" id="ctx-font-sz" style="width:44px">${[9, 10, 11, 12, 13, 14, 16, 18, 20, 24].map((z) => `<option value="${z}" ${(ac.fontSize || 11) === z ? "selected" : ""}>${z}</option>`).join("")}</select>
+          <button class="rib-ico" title="${esc(t("font_inc_tip"))}" data-cmd="home.font_inc"><b>A⁺</b></button>
+          <button class="rib-ico" title="${esc(t("font_dec_tip"))}" data-cmd="home.font_dec"><b>A⁻</b></button>
+          <div class="rib-sep-v"></div>
+          <button class="rib-ico ${ac.bold ? "active" : ""}" title="${esc(t("bold_tip"))}" data-cmd="home.bold"><b>B</b></button>
+          <button class="rib-ico ${ac.italic ? "active" : ""}" title="${esc(t("italic_tip"))}" data-cmd="home.italic"><i>I</i></button>
+          <button class="rib-ico ${ac.underline ? "active" : ""}" title="${esc(t("underline_tip"))}" data-cmd="home.underline"><u>U</u></button>
+          <button class="rib-ico ${ac.strikethrough ? "active" : ""}" title="${esc(t("strike_tip"))}" data-cmd="home.strike"><s>S</s></button>
         </div>
         <div class="rib-row">
-          <button class="rib-ico" data-cmd="home.align_h" data-arg-value="left">${ic("alignL")}</button>
-          <button class="rib-ico" data-cmd="home.align_h" data-arg-value="center">${ic("alignC")}</button>
-          <button class="rib-ico" data-cmd="home.align_h" data-arg-value="right">${ic("alignR")}</button>
+          <button class="rib-ico" title="${esc(t("currency_tip"))}" data-cmd="home.currency"><b>$</b></button>
+          <button class="rib-ico" title="${esc(t("percent_tip"))}" data-cmd="home.percent"><b>%</b></button>
+          <button class="rib-ico" title="${esc(t("comma_tip"))}" data-cmd="home.comma"><b>,</b></button>
           <div class="rib-sep-v"></div>
-          <button class="rib-ico" data-cmd="home.currency"><b>$</b></button>
-          <button class="rib-ico" data-cmd="home.percent"><b>%</b></button>
-          <button class="rib-ico" data-cmd="home.border" data-arg-style="all">${ic("borders")}</button>
+          <div class="rib-split" title="${esc(t("borders_tip"))}">
+            <button class="rib-split-main" data-cmd="home.border" data-arg-style="${esc(state.lastBorderStyle)}" data-arg-line-style="${esc(state.borderLineStyle)}" data-arg-color="${esc(state.borderLineColor)}"><span class="border-glyph ${BORDER_GLYPH_MAP[state.lastBorderStyle] || "g-all"}" style="width:11px;height:11px"></span></button>
+            <button class="rib-split-caret" data-open-border="1">▾</button>
+          </div>
+          <div class="rib-split" title="${esc(t("fill_tip"))}">
+            <button class="rib-split-main" data-cmd="home.bg_color" data-arg-color="${esc(state.lastBgColor)}">${ic("fill")}<span class="color-bar" style="background:${esc(state.lastBgColor)}"></span></button>
+            <button class="rib-split-caret" data-open-color="bg">▾</button>
+          </div>
+          <div class="rib-split" title="${esc(t("fg_tip"))}">
+            <button class="rib-split-main" data-cmd="home.fg_color" data-arg-color="${esc(state.lastFgColor)}"><b style="font-size:11.5px">A</b><span class="color-bar" style="background:${esc(state.lastFgColor)}"></span></button>
+            <button class="rib-split-caret" data-open-color="fg">▾</button>
+          </div>
+          <div class="rib-sep-v"></div>
+          <button class="rib-ico ${inMerge ? "active" : ""}" title="${esc(t("merge_center"))}" data-cmd="home.merge" data-arg-mode="${esc(state.lastMergeMode)}">${ic("merge")}</button>
+          <button class="rib-ico ${ac.hAlign === "left" ? "active" : ""}" title="${esc(t("align_left"))}" data-cmd="home.align_h" data-arg-value="left">${ic("alignL")}</button>
+          <button class="rib-ico ${ac.hAlign === "center" ? "active" : ""}" title="${esc(t("align_center"))}" data-cmd="home.align_h" data-arg-value="center">${ic("alignC")}</button>
+          <button class="rib-ico ${ac.hAlign === "right" ? "active" : ""}" title="${esc(t("align_right"))}" data-cmd="home.align_h" data-arg-value="right">${ic("alignR")}</button>
+          <button class="rib-ico ${s.formatPainterActive ? "active" : ""}" title="${esc(t("format_painter"))}" data-cmd="home.format_painter">${ic("brush")}</button>
         </div>
       </div>` : ""}
       <div class="ctx-menu">
@@ -1675,6 +2101,7 @@
         <div class="ctx-sep"></div>
         <button class="ctx-item" data-cmd="home.insert_row" data-close-ctx="1"><span>${esc(t("ctx_insert_row"))}</span></button>
         <button class="ctx-item" data-cmd="home.delete_row" data-close-ctx="1"><span>${esc(t("ctx_delete_row"))}</span></button>
+        <button class="ctx-item" data-cmd="home.clear_contents" data-close-ctx="1"><span>${esc(t("ctx_clear_contents"))}</span><span class="k">Del</span></button>
         <div class="ctx-sep"></div>
         <button class="ctx-item" data-cmd="data.filter_toggle" data-close-ctx="1"><span>${esc(t("ctx_filter"))}</span><span class="k">›</span></button>
         <button class="ctx-item" data-cmd="data.sort_asc" data-close-ctx="1"><span>${esc(t("ctx_sort_az"))}</span></button>
@@ -1686,33 +2113,174 @@
     </div>`;
   }
 
+  // Unified 4-tier color palette reused across Fill, Font Color, Border Line Color, and Format Cells.
+  function renderColorPaletteHtml({ kind, inline, selectedColor, closePop }) {
+    const resetLabel = kind === "bg" ? t("pal_no_fill") : t("pal_auto");
+    const sel = String(selectedColor || "").toUpperCase();
+    const closeAttr = closePop ? ` data-close-color="1"` : "";
+    const themeHtml = THEME_COLORS_GRID.map((c, idx) => {
+      const isBase = idx < 10;
+      const isSel = sel && sel === c.toUpperCase();
+      return `<button class="swatch ${isBase ? "base-row" : ""} ${isSel ? "selected" : ""}" style="background:${c}" title="${c}" data-pick-color="${c}" data-color-kind="${kind}"${closeAttr}></button>`;
+    }).join("");
+    const stdHtml = STANDARD_COLORS.map((c) => {
+      const isSel = sel && sel === c.toUpperCase();
+      return `<button class="swatch ${isSel ? "selected" : ""}" style="background:${c}" title="${c}" data-pick-color="${c}" data-color-kind="${kind}"${closeAttr}></button>`;
+    }).join("");
+    const hexVal = /^#[0-9a-fA-F]{6}$/.test(state.palHexValue) ? state.palHexValue : "#0F7643";
+    return `<div class="${inline ? "color-pop inline-palette" : "color-pop-inner"}">
+      <button class="pal-reset-btn" data-pick-color="" data-color-kind="${kind}"${closeAttr}>
+        <span class="pal-reset-box ${kind === "bg" ? "" : "auto"}"></span>
+        <span>${esc(resetLabel)}</span>
+      </button>
+      <div class="pal-tier-lbl">${esc(t("pal_theme_colors"))}</div>
+      <div class="swatch-theme-grid">${themeHtml}</div>
+      <div class="pal-tier-lbl">${esc(t("pal_std_colors"))}</div>
+      <div class="swatch-grid">${stdHtml}</div>
+      <div class="pal-more-row">
+        ${state.palHexOpen ? `
+          <input type="color" class="pal-native-color" id="pal-native-inp" value="${esc(hexVal)}">
+          <input type="text" class="pal-hex-inp" id="pal-hex-inp" value="${esc(hexVal)}" maxlength="7" placeholder="#0F7643">
+          <button class="pal-apply-btn" data-apply-hex="${kind}"${closeAttr}>${esc(t("opt_ok"))}</button>
+        ` : `<button class="pal-more-btn" data-open-hex="1"><span class="border-color-chip" style="background:conic-gradient(#ef4444,#eab308,#22c55e,#3b82f6,#a855f7,#ef4444)"></span><span>${esc(t("pal_more_colors"))}</span></button>`}
+      </div>
+    </div>`;
+  }
+
   function renderColorPopover() {
     if (!state.colorPop) return "";
     const { kind, x, y } = state.colorPop;
-    const cmd = kind === "bg" ? "home.bg_color" : "home.fg_color";
-    return `<div class="color-pop" style="left:${Math.min(x, window.innerWidth - 190)}px;top:${Math.min(y, window.innerHeight - 140)}px">
-      <div class="swatch-grid">${SWATCHES.map((c) => `<button class="swatch" style="background:${c}" data-cmd="${cmd}" data-arg-color="${c}" data-close-color="1"></button>`).join("")}</div>
-      <button class="btn-secondary" style="width:100%;height:22px;margin-top:6px" data-cmd="${cmd}" data-arg-color="" data-close-color="1">${esc(t("ctx_reset_color"))}</button>
-    </div>`;
+    const pos = clampPopupPos(x, y, 214, state.palHexOpen ? 290 : 270);
+    return `<div class="color-pop" style="left:${pos.left}px;top:${pos.top}px">${renderColorPaletteHtml({ kind, inline: false, selectedColor: kind === "bg" ? state.lastBgColor : state.lastFgColor, closePop: true })}</div>`;
+  }
+
+  function renderLineStyleListHtml(closeOnPick) {
+    const col = safeCssColor(state.borderLineColor) || "#1E293B";
+    return LINE_STYLES.map((ls) => {
+      const active = state.borderLineStyle === ls.id;
+      let prev = "";
+      if (ls.id === "none") {
+        prev = `<span style="display:block;width:100%;height:1px;border-bottom:1px dashed var(--grid-line)"></span>`;
+      } else if (ls.dbl) {
+        prev = `<svg viewBox="0 0 110 12" preserveAspectRatio="none"><line x1="0" y1="3.5" x2="110" y2="3.5" stroke="${esc(col)}" stroke-width="1"/><line x1="0" y1="8.5" x2="110" y2="8.5" stroke="${esc(col)}" stroke-width="1"/></svg>`;
+      } else {
+        const dash = ls.dash ? ` stroke-dasharray="${ls.dash}"` : "";
+        prev = `<svg viewBox="0 0 110 12" preserveAspectRatio="none"><line x1="0" y1="6" x2="110" y2="6" stroke="${esc(col)}" stroke-width="${ls.width}"${dash}/></svg>`;
+      }
+      return `<button class="line-style-opt ${active ? "active" : ""}" data-pick-line-style="${ls.id}"${closeOnPick ? ` data-auto-pencil="1"` : ""}>
+        <span class="line-style-chk">${active ? "✓" : ""}</span>
+        <span class="line-style-prev">${prev}</span>
+        <span class="line-style-lbl">${esc(t(ls.labelKey))}</span>
+      </button>`;
+    }).join("");
   }
 
   function renderBorderPopover() {
     if (!state.borderPop) return "";
-    const opts = [
-      ["all", "g-all", t("border_all")],
-      ["outside", "g-outside", t("border_outside")],
-      ["thick_box", "g-thick", t("border_thick_box")],
-      ["inside", "g-inside", t("border_inside")],
-      ["top", "g-top", t("border_top")],
-      ["bottom", "g-bottom", t("border_bottom")],
-      ["left", "g-left", t("border_left")],
-      ["right", "g-right", t("border_right")],
-      ["top_bottom", "g-tb", t("border_top_bottom")],
-      ["none", "g-none", t("border_none")],
+    // 19 items across 5 sections matching classic spreadsheet workflow:
+    // Sec 1 (4): Bottom, Top, Left, Right
+    // Sec 2 (4): No Border, All Borders, Outside Borders, Thick Outside Borders
+    // Sec 3 (5): Bottom Double, Thick Bottom, Top and Bottom, Top and Thick Bottom, Top and Double Bottom
+    // Sec 4 (3): Draw Border, Draw Border Grid, Erase Border
+    // Sec 5 (3): Line Color ▸, Line Style ▸, More Borders…
+    const presetRow = (k, cls, lbl) => `<button class="border-opt" data-border-preset="${k}"><span class="border-opt-left"><span class="border-glyph ${cls}"></span><span>${esc(lbl)}</span></span></button>`;
+    const pos = clampPopupPos(state.borderPop.x, state.borderPop.y, 224, 520);
+    let submenuHtml = "";
+    if (state.borderSubmenu === "color") {
+      const subX = pos.left + 226 + 214 <= (window.innerWidth || 1280) ? pos.left + 226 : Math.max(8, pos.left - 216);
+      const subPos = clampPopupPos(subX, pos.top + 360, 214, 290);
+      submenuHtml = `<div class="border-submenu color-pop" style="left:${subPos.left}px;top:${subPos.top}px">${renderColorPaletteHtml({ kind: "border", inline: false, selectedColor: state.borderLineColor, closePop: false })}</div>`;
+    } else if (state.borderSubmenu === "style") {
+      const subX = pos.left + 226 + 252 <= (window.innerWidth || 1280) ? pos.left + 226 : Math.max(8, pos.left - 254);
+      const subPos = clampPopupPos(subX, pos.top + 220, 252, 330);
+      submenuHtml = `<div class="border-submenu line-style-pop" style="left:${subPos.left}px;top:${subPos.top}px">${renderLineStyleListHtml(true)}</div>`;
+    }
+    return `<div class="border-pop" style="left:${pos.left}px;top:${pos.top}px">
+      ${presetRow("bottom", "g-bottom", t("border_bottom"))}
+      ${presetRow("top", "g-top", t("border_top"))}
+      ${presetRow("left", "g-left", t("border_left"))}
+      ${presetRow("right", "g-right", t("border_right"))}
+      <div class="border-sep"></div>
+      ${presetRow("none", "g-none", t("border_none"))}
+      ${presetRow("all", "g-all", t("border_all"))}
+      ${presetRow("outside", "g-outside", t("border_outside"))}
+      ${presetRow("thick_box", "g-thick", t("border_thick_box"))}
+      <div class="border-sep"></div>
+      ${presetRow("double_bottom", "g-double-bottom", t("border_double_bottom"))}
+      ${presetRow("thick_bottom", "g-thick-bottom", t("border_thick_bottom"))}
+      ${presetRow("top_thin_bottom_thin", "g-top-thin-bottom", t("border_top_thin_bottom"))}
+      ${presetRow("top_thick_bottom", "g-top-thick-bottom", t("border_top_thick_bottom"))}
+      ${presetRow("top_bottom", "g-tb", t("border_top_double_bottom"))}
+      <div class="border-sep"></div>
+      <div class="border-sec-lbl">${esc(t("border_sec_draw"))}</div>
+      <button class="border-opt ${state.borderDrawMode === "pencil" ? "active" : ""}" data-border-mode="pencil"><span class="border-opt-left">${ic("pencil")}<span>${esc(t("border_draw_pencil"))}</span></span></button>
+      <button class="border-opt ${state.borderDrawMode === "grid" ? "active" : ""}" data-border-mode="grid"><span class="border-opt-left">${ic("pencilGrid")}<span>${esc(t("border_draw_grid"))}</span></span></button>
+      <button class="border-opt ${state.borderDrawMode === "eraser" ? "active" : ""}" data-border-mode="eraser"><span class="border-opt-left">${ic("eraser")}<span>${esc(t("border_erase"))}</span></span></button>
+      <div class="border-sep"></div>
+      <button class="border-opt ${state.borderSubmenu === "color" ? "active" : ""}" data-border-sub="color"><span class="border-opt-left"><span class="border-color-chip" style="background:${esc(state.borderLineColor)}"></span><span>${esc(t("border_line_color"))}</span></span><span class="sub-arr">▸</span></button>
+      <button class="border-opt ${state.borderSubmenu === "style" ? "active" : ""}" data-border-sub="style"><span class="border-opt-left">${ic("borders")}<span>${esc(t("border_line_style"))}</span></span><span class="sub-arr">▸</span></button>
+      <button class="border-opt" data-open-fmt="Border" data-close-border="1"><span class="border-opt-left">${ic("format")}<span>${esc(t("border_more"))}</span></span></button>
+    </div>${submenuHtml}`;
+  }
+
+  function renderNumFmtPopover() {
+    if (!state.numFmtPop) return "";
+    const ac = activeCell() || {};
+    const curFmt = ac.numFmt || "general";
+    const { hasNum, num, raw } = activeNumericValue();
+    const items = [
+      ["general", t("fmt_general")],
+      ["number2", t("fmt_number")],
+      ["currency", t("fmt_currency")],
+      ["accounting", t("fmt_accounting")],
+      ["date", t("fmt_short_date")],
+      ["long_date", t("fmt_long_date")],
+      ["time", t("fmt_time")],
+      ["percent", t("fmt_percent")],
+      ["fraction", t("fmt_fraction")],
+      ["scientific", t("fmt_scientific")],
+      ["text", t("fmt_text")],
     ];
-    const left = Math.max(0, Math.min(state.borderPop.x, window.innerWidth - 248));
-    return `<div class="border-pop" style="left:${left}px;top:${state.borderPop.y}px">
-      ${opts.map(([k, cls, lbl]) => `<button class="border-opt" data-cmd="home.border" data-arg-style="${k}" data-close-border="1"><span class="border-glyph ${cls}"></span><span>${esc(lbl)}</span></button>`).join("")}
+    const pos = clampPopupPos(state.numFmtPop.x, state.numFmtPop.y, 238, 490);
+    return `<div class="numfmt-pop" style="left:${pos.left}px;top:${pos.top}px">
+      ${items.map(([id, lbl]) => {
+        const sample = formatLiveSample(hasNum ? num : NaN, raw, id);
+        const isActive = curFmt === id || (id === "date" && curFmt === "short_date");
+        return `<button class="numfmt-opt ${isActive ? "active" : ""}" data-cmd="home.num_fmt" data-arg-value="${id}" data-close-numfmt="1">
+          <div class="numfmt-opt-top"><span>${esc(lbl)}</span>${isActive ? "<span>✓</span>" : ""}</div>
+          <div class="numfmt-opt-sample">${esc(sample)}</div>
+        </button>`;
+      }).join("")}
+      <div class="border-sep"></div>
+      <button class="border-opt" data-open-fmt="Number" data-close-numfmt="1"><span class="border-opt-left">${ic("format")}<span>${esc(t("fmt_more"))}</span></span></button>
+    </div>`;
+  }
+
+  function renderFreezePopover() {
+    if (!state.freezePop) return "";
+    const s = state.snap;
+    const isFrozen = s.freezeRows > 0 || s.freezeCols > 0;
+    const isTopRow = s.freezeRows === 1 && s.freezeCols === 0;
+    const isFirstCol = s.freezeRows === 0 && s.freezeCols === 1;
+    const isCustom = isFrozen && !isTopRow && !isFirstCol;
+    const pos = clampPopupPos(state.freezePop.x, state.freezePop.y, 250, isFrozen ? 230 : 170);
+    return `<div class="menu-pop" style="left:${pos.left}px;top:${pos.top}px;width:250px">
+      ${isFrozen ? `<button class="menu-pop-item" data-cmd="view.unfreeze" data-close-freeze="1">${ic("x")}<div><div class="menu-pop-title">${esc(t("unfreeze_panes"))}</div><div class="menu-pop-desc">${esc(t("unfreeze_desc"))}</div></div></button><div class="border-sep"></div>` : ""}
+      <button class="menu-pop-item ${isCustom ? "active" : ""}" data-cmd="view.freeze_panes" data-close-freeze="1">${ic("freeze")}<div><div class="menu-pop-title">${esc(t("freeze_panes_opt"))}${isCustom ? " ✓" : ""}</div><div class="menu-pop-desc">${esc(t("freeze_panes_desc"))}</div></div></button>
+      <button class="menu-pop-item ${isTopRow ? "active" : ""}" data-cmd="view.freeze_top_row" data-close-freeze="1">${ic("freeze")}<div><div class="menu-pop-title">${esc(t("freeze_top_opt"))}${isTopRow ? " ✓" : ""}</div><div class="menu-pop-desc">${esc(t("freeze_top_desc"))}</div></div></button>
+      <button class="menu-pop-item ${isFirstCol ? "active" : ""}" data-cmd="view.freeze_first_col" data-close-freeze="1">${ic("freeze")}<div><div class="menu-pop-title">${esc(t("freeze_col_opt"))}${isFirstCol ? " ✓" : ""}</div><div class="menu-pop-desc">${esc(t("freeze_col_desc"))}</div></div></button>
+    </div>`;
+  }
+
+  function renderMergePopover() {
+    if (!state.mergePop) return "";
+    const pos = clampPopupPos(state.mergePop.x, state.mergePop.y, 210, 150);
+    return `<div class="menu-pop" style="left:${pos.left}px;top:${pos.top}px;width:210px">
+      <button class="menu-pop-item" data-pick-merge="merge_center">${ic("merge")}<div><div class="menu-pop-title">${esc(t("merge_center"))}</div></div></button>
+      <button class="menu-pop-item" data-pick-merge="merge_across">${ic("merge")}<div><div class="menu-pop-title">${esc(t("merge_across"))}</div></div></button>
+      <button class="menu-pop-item" data-pick-merge="merge_cells">${ic("merge")}<div><div class="menu-pop-title">${esc(t("merge_cells"))}</div></div></button>
+      <div class="border-sep"></div>
+      <button class="menu-pop-item" data-pick-merge="unmerge">${ic("x")}<div><div class="menu-pop-title">${esc(t("unmerge_cells"))}</div></div></button>
     </div>`;
   }
 
@@ -1795,7 +2363,7 @@
         </div>
       </div>
       <footer class="status-bar">
-        <div class="status-left"><span>${esc(localizedStatus(s.statusMessage))}</span>${s.protected ? `<span class="badge-pill amber">${esc(t("protected_badge"))}</span>` : ""}</div>
+        <div class="status-left"><span>${esc(localizedStatus(s.statusMessage))}</span>${s.protected ? `<span class="badge-pill amber">${esc(t("protected_badge"))}</span>` : ""}${state.borderDrawMode ? `<span class="draw-mode-badge ${state.borderDrawMode === "eraser" ? "eraser" : ""}">${esc(t(state.borderDrawMode === "pencil" ? "border_mode_pencil" : state.borderDrawMode === "grid" ? "border_mode_grid" : "border_mode_eraser"))} · Esc</span>` : ""}</div>
         <div class="status-right">
           ${s.stats.numCount > 0 ? `<span>${esc(t("avg_lbl"))}: <b>${s.stats.average.toFixed(2)}</b></span><span>${esc(t("count_lbl"))}: <b>${s.stats.count}</b></span><span>${esc(t("sum_lbl"))}: <b>${s.stats.sum.toFixed(2)}</b></span>` : ""}
           <button class="view-mode-btn ${s.settings.viewMode === "normal" ? "active" : ""}" data-cmd="view.mode" data-arg-mode="normal" title="${esc(t("view_normal"))}">${ic("normalView")}</button>
@@ -1810,6 +2378,9 @@
       ${renderContextMenu()}
       ${renderColorPopover()}
       ${renderBorderPopover()}
+      ${renderNumFmtPopover()}
+      ${renderFreezePopover()}
+      ${renderMergePopover()}
       ${renderFilterPopover()}
       ${state.sheetListOpen ? `<div class="color-pop" style="left:48px;bottom:52px">${s.sheets.map((sh) => `<button class="list-row-btn ${sh.name === s.activeSheet ? "active" : ""}" data-sheet="${esc(sh.name)}">${esc(sh.name)}</button>`).join("")}</div>` : ""}`;
 
@@ -1882,7 +2453,13 @@
         if (el.dataset.closeModal) state.modal = null;
         if (el.dataset.closeCtx) state.ctxMenu = null;
         if (el.dataset.closeColor) state.colorPop = null;
-        if (el.dataset.closeBorder) state.borderPop = null;
+        if (el.dataset.closeBorder) { state.borderPop = null; state.borderSubmenu = null; }
+        if (el.dataset.closeNumfmt) state.numFmtPop = null;
+        if (el.dataset.closeFreeze) state.freezePop = null;
+        if (el.dataset.closeMerge) state.mergePop = null;
+        if (cmd === "home.border" && payload.style) state.lastBorderStyle = payload.style;
+        if (cmd === "home.bg_color" && payload.color) state.lastBgColor = payload.color;
+        if (cmd === "home.fg_color" && payload.color) state.lastFgColor = payload.color;
         await runCmd(cmd, payload, { openXray: !!el.dataset.openXray });
       };
     });
@@ -1968,28 +2545,181 @@
       el.onclick = (e) => { if (e.target === el || el.tagName === "BUTTON") { state.modal = null; render(); } };
     });
 
-    // Borders dropdown popover
+    // Borders dropdown popover + submenus + draw modes
     document.querySelectorAll("[data-open-border]").forEach((el) => {
       el.onclick = (e) => {
         e.stopPropagation();
         const r = el.getBoundingClientRect();
-        state.colorPop = null;
-        state.filterPop = null;
-        state.borderPop = state.borderPop ? null : { x: r.left, y: r.bottom + 4 };
+        const wasOpen = !!state.borderPop;
+        state.colorPop = null; state.filterPop = null; state.numFmtPop = null; state.freezePop = null; state.mergePop = null;
+        state.borderSubmenu = null; state.palHexOpen = false;
+        state.borderPop = wasOpen ? null : { x: r.left, y: r.bottom + 4 };
+        render();
+      };
+    });
+    document.querySelectorAll("[data-border-sub]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const sub = el.dataset.borderSub;
+        state.palHexOpen = false;
+        state.borderSubmenu = state.borderSubmenu === sub ? null : sub;
+        render();
+      };
+    });
+    document.querySelectorAll("[data-border-preset]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const style = el.dataset.borderPreset;
+        state.lastBorderStyle = style;
+        const noClose = !!el.dataset.borderNoClose;
+        if (!noClose) { state.borderPop = null; state.borderSubmenu = null; }
+        runCmd("home.border", { style, lineStyle: state.borderLineStyle, color: state.borderLineColor });
+      };
+    });
+    document.querySelectorAll("[data-border-mode]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const mode = el.dataset.borderMode;
+        state.borderDrawMode = state.borderDrawMode === mode ? null : mode;
+        state.borderPop = null; state.borderSubmenu = null;
+        render();
+      };
+    });
+    document.querySelectorAll("[data-pick-line-style]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const st = el.dataset.pickLineStyle;
+        state.borderLineStyle = st;
+        if (el.dataset.autoPencil) {
+          state.borderDrawMode = st === "none" ? "eraser" : "pencil";
+          state.borderPop = null; state.borderSubmenu = null;
+        }
         render();
       };
     });
     document.querySelectorAll("[data-close-border]").forEach((el) => {
-      el.addEventListener("click", () => { state.borderPop = null; });
+      el.addEventListener("click", () => { state.borderPop = null; state.borderSubmenu = null; });
     });
 
-    // Color picker popover
+    // Live Number Format / Freeze / Merge dropdowns
+    document.querySelectorAll("[data-open-numfmt]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const r = el.getBoundingClientRect();
+        const was = !!state.numFmtPop;
+        closePopups();
+        state.numFmtPop = was ? null : { x: r.left, y: r.bottom + 4 };
+        render();
+      };
+    });
+    document.querySelectorAll("[data-open-freeze]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const r = el.getBoundingClientRect();
+        const was = !!state.freezePop;
+        closePopups();
+        state.freezePop = was ? null : { x: r.left, y: r.bottom + 4 };
+        render();
+      };
+    });
+    document.querySelectorAll("[data-open-merge]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const r = el.getBoundingClientRect();
+        const was = !!state.mergePop;
+        closePopups();
+        state.mergePop = was ? null : { x: r.left, y: r.bottom + 4 };
+        render();
+      };
+    });
+    document.querySelectorAll("[data-pick-merge]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const mode = el.dataset.pickMerge;
+        if (mode !== "unmerge") state.lastMergeMode = mode;
+        state.mergePop = null;
+        runCmd("home.merge", { mode });
+      };
+    });
+    document.querySelectorAll("[data-close-numfmt]").forEach((el) => {
+      el.addEventListener("click", () => { state.numFmtPop = null; });
+    });
+    document.querySelectorAll("[data-close-freeze]").forEach((el) => {
+      el.addEventListener("click", () => { state.freezePop = null; });
+    });
+
+    // Unified 4-tier color picker popover & inline palettes
     document.querySelectorAll("[data-open-color]").forEach((el) => {
       el.onclick = (e) => {
         e.stopPropagation();
         const r = el.getBoundingClientRect();
-        state.colorPop = { kind: el.dataset.openColor, x: r.left, y: r.bottom + 4 };
+        const kind = el.dataset.openColor;
+        const was = state.colorPop && state.colorPop.kind === kind;
+        state.borderPop = null; state.borderSubmenu = null; state.numFmtPop = null; state.freezePop = null; state.mergePop = null; state.filterPop = null;
+        state.palHexOpen = false;
+        state.colorPop = was ? null : { kind, x: r.left, y: r.bottom + 4 };
         render();
+      };
+    });
+    const applyPickedColor = (kind, color, closePop) => {
+      if (kind === "border") {
+        if (color) state.borderLineColor = color;
+        else state.borderLineColor = "#1E293B";
+        // Auto-activate pencil mode when choosing border line color from Borders menu
+        if (state.borderPop) {
+          state.borderDrawMode = "pencil";
+          state.borderPop = null;
+          state.borderSubmenu = null;
+        }
+        state.palHexOpen = false;
+        render();
+        return;
+      }
+      if (color) {
+        if (kind === "bg") state.lastBgColor = color;
+        if (kind === "fg") state.lastFgColor = color;
+      }
+      if (closePop) state.colorPop = null;
+      state.palHexOpen = false;
+      runCmd(kind === "bg" ? "home.bg_color" : "home.fg_color", { color });
+    };
+    document.querySelectorAll("[data-pick-color]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        applyPickedColor(el.dataset.colorKind, el.dataset.pickColor, !!el.dataset.closeColor);
+      };
+    });
+    document.querySelectorAll("[data-open-hex]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        state.palHexOpen = true;
+        render();
+        const hi = q("pal-hex-inp");
+        if (hi) hi.focus();
+      };
+    });
+    if (q("pal-native-inp")) {
+      q("pal-native-inp").oninput = (e) => {
+        state.palHexValue = e.target.value.toUpperCase();
+        if (q("pal-hex-inp")) q("pal-hex-inp").value = state.palHexValue;
+      };
+    }
+    if (q("pal-hex-inp")) {
+      q("pal-hex-inp").oninput = (e) => {
+        state.palHexValue = e.target.value.trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(state.palHexValue) && q("pal-native-inp")) {
+          q("pal-native-inp").value = state.palHexValue;
+        }
+      };
+    }
+    document.querySelectorAll("[data-apply-hex]").forEach((el) => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        const raw = (q("pal-hex-inp") ? q("pal-hex-inp").value : state.palHexValue).trim();
+        const hex = raw.startsWith("#") ? raw : "#" + raw;
+        if (!/^#[0-9a-fA-F]{6}$/.test(hex)) { showToast("Invalid hex color (#RRGGBB)"); return; }
+        state.palHexValue = hex.toUpperCase();
+        applyPickedColor(el.dataset.applyHex, state.palHexValue, !!el.dataset.closeColor);
       };
     });
 
@@ -2003,10 +2733,11 @@
       runCmd("data.filter_apply", { col, hidden });
     };
 
-    // Ribbon selects
+    // Ribbon & mini-toolbar selects
     if (q("rib-font-fam")) q("rib-font-fam").onchange = (e) => runCmd("home.font_family", { value: e.target.value });
     if (q("rib-font-sz")) q("rib-font-sz").onchange = (e) => runCmd("home.font_size", { value: Number(e.target.value) });
-    if (q("rib-num-fmt")) q("rib-num-fmt").onchange = (e) => runCmd("home.num_fmt", { value: e.target.value });
+    if (q("ctx-font")) q("ctx-font").onchange = (e) => runCmd("home.font_family", { value: e.target.value });
+    if (q("ctx-font-sz")) q("ctx-font-sz").onchange = (e) => runCmd("home.font_size", { value: Number(e.target.value) });
     if (q("rib-page-size")) q("rib-page-size").onchange = (e) => runCmd("page.size", { value: e.target.value });
     if (q("rib-page-margins")) q("rib-page-margins").onchange = (e) => runCmd("page.margins", { value: e.target.value });
     if (q("zoom-slider")) q("zoom-slider").oninput = (e) => runCmd("view.zoom", { value: Number(e.target.value) }, { silent: true });
@@ -2208,7 +2939,31 @@
         const hit = cellFromEvent(e);
         if (!hit) return;
         const { r, c } = hit;
-        state.ctxMenu = null; state.colorPop = null; state.filterPop = null; state.borderPop = null; state.sheetListOpen = false;
+        if (state.borderDrawMode) {
+          closePopups();
+          const td = e.target.closest("td.cell");
+          if (td && (state.borderDrawMode === "pencil" || state.borderDrawMode === "eraser")) {
+            const rect = td.getBoundingClientRect();
+            const dt = Math.abs(e.clientY - rect.top);
+            const db = Math.abs(rect.bottom - e.clientY);
+            const dl = Math.abs(e.clientX - rect.left);
+            const dr = Math.abs(rect.right - e.clientX);
+            const mn = Math.min(dt, db, dl, dr);
+            if (mn <= 8) {
+              const edge = mn === dt ? "t" : mn === db ? "b" : mn === dl ? "l" : "r";
+              runCmd("home.border_edge", {
+                row: r, col: c, edge,
+                erase: state.borderDrawMode === "eraser",
+                lineStyle: state.borderLineStyle,
+                color: state.borderLineColor,
+              });
+              return;
+            }
+          }
+          state.borderDrawDrag = { r0: r, c0: c, r1: r, c1: c };
+          return;
+        }
+        closePopups();
         if (e.shiftKey) {
           runCmd("cell.select", { row: state.snap.activeRow, col: state.snap.activeCol, rowEnd: r, colEnd: c }, { silent: true });
         } else {
@@ -2221,6 +2976,20 @@
         }
       });
       tbodyEl.addEventListener("mouseover", (e) => {
+        if (state.borderDrawDrag) {
+          const hit = cellFromEvent(e);
+          if (!hit) return;
+          state.borderDrawDrag.r1 = hit.r;
+          state.borderDrawDrag.c1 = hit.c;
+          const sr0 = Math.min(state.borderDrawDrag.r0, hit.r), sr1 = Math.max(state.borderDrawDrag.r0, hit.r);
+          const sc0 = Math.min(state.borderDrawDrag.c0, hit.c), sc1 = Math.max(state.borderDrawDrag.c0, hit.c);
+          tbodyEl.querySelectorAll("td.cell").forEach((el) => {
+            const er = Number(el.dataset.r), ec = Number(el.dataset.c);
+            const inside = er >= sr0 && er <= sr1 && ec >= sc0 && ec <= sc1;
+            el.classList.toggle("fill-preview", inside);
+          });
+          return;
+        }
         if (!state.draggingSel) return;
         const hit = cellFromEvent(e);
         if (!hit) return;
@@ -2254,6 +3023,7 @@
         const hit = cellFromEvent(e);
         if (!hit) return;
         const { r, c } = hit;
+        if (state.borderDrawMode) return;
         if (state.draggingSel && (state.draggingSel.r0 !== state.draggingSel.r1 || state.draggingSel.c0 !== state.draggingSel.c1)) return;
         if (e.shiftKey || e.detail > 1) return;
         if (!(state.editing && state.editing.row === r && state.editing.col === c)) {
@@ -2928,13 +3698,19 @@
   });
 
   document.addEventListener("click", (e) => {
-    if ((state.filterPop || state.ctxMenu || state.colorPop || state.borderPop || state.sheetListOpen) &&
+    if ((state.filterPop || state.ctxMenu || state.colorPop || state.borderPop || state.numFmtPop || state.freezePop || state.mergePop || state.sheetListOpen) &&
         !e.target.closest(".color-pop") &&
         !e.target.closest(".border-pop") &&
+        !e.target.closest(".border-submenu") &&
+        !e.target.closest(".numfmt-pop") &&
+        !e.target.closest(".menu-pop") &&
         !e.target.closest(".ctx-wrap") &&
         !e.target.closest("[data-filter-col]") &&
         !e.target.closest("[data-open-color]") &&
         !e.target.closest("[data-open-border]") &&
+        !e.target.closest("[data-open-numfmt]") &&
+        !e.target.closest("[data-open-freeze]") &&
+        !e.target.closest("[data-open-merge]") &&
         !e.target.closest("#btn-sheet-list")) {
       closePopups();
       render();
@@ -2947,8 +3723,9 @@
     if (e.key === "Escape") {
       if (state.editing) { cancelInlineEdit(); return; }
       if (state.fnAc) { cancelFnAc(); return; }
+      if (state.ctxMenu || state.colorPop || state.borderPop || state.borderSubmenu || state.numFmtPop || state.freezePop || state.mergePop || state.filterPop || state.sheetListOpen) { closePopups(); render(); return; }
+      if (state.borderDrawMode) { state.borderDrawMode = null; state.borderDrawDrag = null; render(); return; }
       if (state.copyRange) { state.copyRange = null; drawTraceArrows(); return; }
-      if (state.ctxMenu || state.colorPop || state.filterPop || state.sheetListOpen) { state.ctxMenu = null; state.colorPop = null; state.filterPop = null; state.sheetListOpen = false; render(); return; }
       if (state.modal) { state.modal = null; render(); return; }
       if (state.backstage) { state.backstage = false; render(); return; }
     }
