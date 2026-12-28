@@ -14,6 +14,7 @@ pub mod lookup_array;
 pub mod math_stats;
 
 use calc_graph::{eval_expr, EvalContext, FunctionHandler};
+pub use helpers::{enter_date_system_1904, DateSystem1904Guard};
 use engine_core::{CellCoord, CellError, CellValue};
 use formula_parser::parse_formula;
 

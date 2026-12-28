@@ -1027,7 +1027,7 @@ impl StudioState {
     }
 
     pub fn recalc_all(&mut self) {
-        functions_core::helpers::set_date_system_1904(
+        let _date_guard = functions_core::helpers::enter_date_system_1904(
             self.pkg_date_system == DateSystem::Date1904,
         );
         // Seed non-formula values into cache first
@@ -1562,7 +1562,7 @@ impl StudioState {
     }
 
     fn eval_formula_in_sheet(&self, sheet_idx: usize, formula: &str) -> CellValue {
-        functions_core::helpers::set_date_system_1904(
+        let _date_guard = functions_core::helpers::enter_date_system_1904(
             self.pkg_date_system == DateSystem::Date1904,
         );
         let stripped = formula.trim();
