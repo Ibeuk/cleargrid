@@ -1178,25 +1178,31 @@
     }
   }
 
-  function borderEdgeToCss(edge) {
-    if (!edge || !edge.style || edge.style === "none") return "";
+  function borderEdgeMetrics(edge) {
+    if (!edge || !edge.style || edge.style === "none") return null;
     const color = safeCssColor(edge.color) || "var(--accounting-border,#475569)";
     const strong = safeCssColor(edge.color) || "var(--accounting-border-strong,#334155)";
     switch (edge.style) {
-      case "hair": return `1px dotted ${edge.color ? color : "#94A3B8"}`;
-      case "dotted": return `1px dotted ${color}`;
-      case "dashed": return `1px dashed ${color}`;
-      case "dashDot": return `1.5px dashed ${color}`;
-      case "dashDotDot": return `1.5px dotted ${color}`;
-      case "mediumDashed": return `2px dashed ${strong}`;
-      case "mediumDashDot": return `2px dashed ${strong}`;
-      case "mediumDashDotDot": return `2px dotted ${strong}`;
-      case "slantDashDot": return `2px dashed ${strong}`;
-      case "medium": return `2.5px solid ${strong}`;
-      case "thick": return `3.5px solid ${strong}`;
-      case "double": return `3px double ${strong}`;
-      default: return `1px solid ${color}`;
+      case "hair": return { w: 1, line: "dotted", color: edge.color ? color : "#94A3B8", off: 0 };
+      case "dotted": return { w: 1, line: "dotted", color, off: 0 };
+      case "dashed": return { w: 1, line: "dashed", color, off: 0 };
+      case "dashDot": return { w: 1, line: "dashed", color, off: 0 };
+      case "dashDotDot": return { w: 1, line: "dotted", color, off: 0 };
+      case "mediumDashed": return { w: 2, line: "dashed", color: strong, off: 0 };
+      case "mediumDashDot": return { w: 2, line: "dashed", color: strong, off: 0 };
+      case "mediumDashDotDot": return { w: 2, line: "dotted", color: strong, off: 0 };
+      case "slantDashDot": return { w: 2, line: "dashed", color: strong, off: 0 };
+      case "medium": return { w: 2, line: "solid", color: strong, off: 0 };
+      case "thick": return { w: 3, line: "solid", color: strong, off: 1 };
+      case "double": return { w: 4, line: "double", color: strong, off: 1 };
+      default: return { w: 1, line: "solid", color, off: 0 };
     }
+  }
+
+  function borderEdgeToCss(edge) {
+    const m = borderEdgeMetrics(edge);
+    if (!m) return "";
+    return `${m.w}px ${m.line} ${m.color}`;
   }
 
   function pickStrongerEdge(a, b) {
@@ -1404,9 +1410,10 @@
     const renderColHdr = (c, frozen) => {
       const w = colWArr[c];
       const isAct = c >= s.selC0 && c <= s.selC1;
+      const freezeColBorder = freezeCols > 0 && c === freezeCols - 1 ? "border-right:2px solid var(--freeze-line,#666666) !important;" : "";
       const st = frozen
-        ? `style="position:sticky;left:${leftAcc}px;z-index:26;width:${w}px;min-width:${w}px"`
-        : `style="width:${w}px;min-width:${w}px"`;
+        ? `style="position:sticky;left:${leftAcc}px;z-index:26;width:${w}px;min-width:${w}px;${freezeColBorder}"`
+        : `style="width:${w}px;min-width:${w}px;${freezeColBorder}"`;
       leftAcc += w;
       return `<th class="col-hdr ${isAct ? "active" : ""}" data-col-hdr="${c}" ${st}>${colLetters(c)}<span class="col-resize" data-resize-col="${c}" title="${esc(t("resize_col_tip"))}"></span></th>`;
     };
@@ -1491,6 +1498,48 @@
       borderSpecCache.set(k, sp);
       return sp;
     };
+    const getRightEdge = (rr, cc) => {
+      if (rr < 0) return null;
+      if (cc < 0) {
+        const sp = getBorderSpec(rr, 0);
+        return sp && sp.l;
+      }
+      const sp = getBorderSpec(rr, cc);
+      const rSp = getBorderSpec(rr, cc + 1);
+      return pickStrongerEdge(sp && sp.r, rSp && rSp.l);
+    };
+    const getBottomEdge = (rr, cc) => {
+      if (cc < 0) return null;
+      if (rr < 0) {
+        const sp = getBorderSpec(0, cc);
+        return sp && sp.t;
+      }
+      const sp = getBorderSpec(rr, cc);
+      const bSp = getBorderSpec(rr + 1, cc);
+      return pickStrongerEdge(sp && sp.b, bSp && bSp.t);
+    };
+    const edgeOverhang = (edge, isStart) => {
+      if (!edge || edge.style === "double") return 1;
+      const m = borderEdgeMetrics(edge);
+      if (!m) return 1;
+      return isStart ? Math.max(1, m.w - m.off) : Math.max(1, 1 + m.off);
+    };
+    const borderEdgeSpanHtml = (orient, edge, anchorPx, startPx, endPx) => {
+      const m = borderEdgeMetrics(edge);
+      if (!m) return "";
+      const posSide = orient === "r" ? "right" : orient === "l" ? "left" : orient === "t" ? "top" : "bottom";
+      const isV = orient === "r" || orient === "l";
+      const startSide = isV ? "top" : "left";
+      const endSide = isV ? "bottom" : "right";
+      const dim = isV ? "width" : "height";
+      const borderProp = isV ? "border-right" : "border-bottom";
+      const bg = m.line === "solid"
+        ? `background:${esc(m.color)};`
+        : (m.line === "double"
+          ? `background:var(--grid-bg,#FFFFFF);${borderProp}:${m.w}px double ${esc(m.color)};`
+          : `${borderProp}:${m.w}px ${m.line} ${esc(m.color)};`);
+      return `<span class="b-edge" style="${posSide}:-${anchorPx}px;${startSide}:-${startPx}px;${endSide}:-${endPx}px;${dim}:${m.w}px;${bg}"></span>`;
+    };
     const renderCellTd = (r, c, frozenLeft) => {
       const cell = map.get(`${r}:${c}`);
       const isAct = r === s.activeRow && c === s.activeCol;
@@ -1548,23 +1597,47 @@
         const specBg = safeCssColor(ownSpec.bg);
         if (specBg) style += `background:${esc(specBg)};`;
       }
-      const rightSpec = getBorderSpec(r, c + 1);
-      const belowSpec = getBorderSpec(r + 1, c);
-      const rightEdge = pickStrongerEdge(ownSpec && ownSpec.r, rightSpec && rightSpec.l);
-      const bottomEdge = pickStrongerEdge(ownSpec && ownSpec.b, belowSpec && belowSpec.t);
-      const rightCss = borderEdgeToCss(rightEdge);
-      const bottomCss = borderEdgeToCss(bottomEdge);
-      if (rightCss) style += `border-right:${esc(rightCss)} !important;`;
-      if (bottomCss) style += `border-bottom:${esc(bottomCss)} !important;`;
+      const rightEdge = getRightEdge(r, c);
+      const bottomEdge = getBottomEdge(r, c);
+      const onFreezeBot = s.freezeRows > 0 && r === s.freezeRows - 1;
+      const onFreezeRight = s.freezeCols > 0 && c === s.freezeCols - 1;
+      const onSelEdgeR = multiSel && r >= s.selR0 && r <= s.selR1 && (c === s.selC1 || c === s.selC0 - 1);
+      const onSelEdgeB = multiSel && c >= s.selC0 && c <= s.selC1 && (r === s.selR1 || r === s.selR0 - 1);
+      const onSelEdgeT = multiSel && c >= s.selC0 && c <= s.selC1 && r === s.selR0;
+      const onSelEdgeL = multiSel && r >= s.selR0 && r <= s.selR1 && c === s.selC0;
+      let borderEdgesHtml = "";
+      if (rightEdge && !onFreezeRight && !onSelEdgeR) {
+        const mr = borderEdgeMetrics(rightEdge);
+        const hTop = pickStrongerEdge(getBottomEdge(r - 1, c), getBottomEdge(r - 1, c + 1));
+        const hBot = pickStrongerEdge(getBottomEdge(r, c), getBottomEdge(r, c + 1));
+        borderEdgesHtml += borderEdgeSpanHtml("r", rightEdge, 1 + mr.off, edgeOverhang(hTop, true), edgeOverhang(hBot, false));
+      }
+      if (bottomEdge && !onFreezeBot && !onSelEdgeB) {
+        const mb = borderEdgeMetrics(bottomEdge);
+        const vLeft = pickStrongerEdge(getRightEdge(r, c - 1), getRightEdge(r + 1, c - 1));
+        const vRight = pickStrongerEdge(getRightEdge(r, c), getRightEdge(r + 1, c));
+        borderEdgesHtml += borderEdgeSpanHtml("b", bottomEdge, 1 + mb.off, edgeOverhang(vLeft, true), edgeOverhang(vRight, false));
+      }
       const prevHidden = r > 0 && hiddenRows.has(r - 1);
-      if ((r === 0 || r === rStart || (s.freezeRows > 0 && r === s.freezeRows) || prevHidden) && ownSpec && ownSpec.t) {
-        style += `border-top:${esc(borderEdgeToCss(ownSpec.t))} !important;`;
+      const showTopEdge = (r === 0 || r === rStart || (s.freezeRows > 0 && r === s.freezeRows) || prevHidden) && ownSpec && ownSpec.t;
+      if (showTopEdge && !onSelEdgeT) {
+        const mt = borderEdgeMetrics(ownSpec.t);
+        const vLeft = pickStrongerEdge(getRightEdge(r - 1, c - 1), getRightEdge(r, c - 1));
+        const vRight = pickStrongerEdge(getRightEdge(r - 1, c), getRightEdge(r, c));
+        const anchorT = (r === 0 || (s.freezeRows > 0 && r === s.freezeRows)) ? 0 : Math.max(1, mt.w - mt.off);
+        borderEdgesHtml += borderEdgeSpanHtml("t", ownSpec.t, anchorT, edgeOverhang(vLeft, true), edgeOverhang(vRight, false));
       }
-      if ((c === 0 || c === cStart || (freezeCols > 0 && c === freezeCols)) && ownSpec && ownSpec.l) {
-        style += `border-left:${esc(borderEdgeToCss(ownSpec.l))} !important;`;
+      const showLeftEdge = (c === 0 || c === cStart || (freezeCols > 0 && c === freezeCols)) && ownSpec && ownSpec.l;
+      if (showLeftEdge && !onSelEdgeL) {
+        const ml = borderEdgeMetrics(ownSpec.l);
+        const hTop = pickStrongerEdge(getBottomEdge(r - 1, c - 1), getBottomEdge(r - 1, c));
+        const hBot = pickStrongerEdge(getBottomEdge(r, c - 1), getBottomEdge(r, c));
+        const anchorL = (c === 0 || (freezeCols > 0 && c === freezeCols)) ? 0 : Math.max(1, ml.w - ml.off);
+        borderEdgesHtml += borderEdgeSpanHtml("l", ownSpec.l, anchorL, edgeOverhang(hTop, true), edgeOverhang(hBot, false));
       }
-      if (s.freezeRows > 0 && r === s.freezeRows - 1) style += `border-bottom:2px solid var(--blue);`;
-      if (s.freezeCols > 0 && c === s.freezeCols - 1) style += `border-right:2px solid var(--blue);`;
+      if (borderEdgesHtml) classes.push("has-b-edge");
+      if (onFreezeBot) style += `border-bottom:2px solid var(--freeze-line,#666666) !important;`;
+      if (onFreezeRight) style += `border-right:2px solid var(--freeze-line,#666666) !important;`;
 
       const hAlign = cell && cell.hAlign !== "auto" ? cell.hAlign : (cell && (cell.kind === "number" || cell.kind === "array") ? "right" : cell && cell.kind === "bool" ? "center" : "left");
       let inner = "";
@@ -1587,6 +1660,7 @@
         inner += `<div class="cell-inner ${hAlign}">${iconHtml}<span class="cell-text">${disp}</span></div>`;
       }
       if (cell && cell.comment) inner += `<span class="comment-tri" title="${esc(cell.comment)}"></span>`;
+      if (borderEdgesHtml) inner += borderEdgesHtml;
       if (ownSpec && (ownSpec.dd || ownSpec.du)) inner += diagBorderSvgHtml(ownSpec);
       if (cell && cell.inFilterRow) inner += `<button class="filter-arrow" data-filter-col="${c}" title="${esc(t("filter_col_tip"))}">▾</button>`;
       if (isAct && state.editing && state.editing.row === r && state.editing.col === c) {
@@ -1601,7 +1675,8 @@
       const isRowAct = r >= s.selR0 && r <= s.selR1;
       tbody += `<tr style="height:${rh}px">`;
       if (s.settings.showHeadings) {
-        tbody += `<th class="row-hdr ${isRowAct ? "active" : ""}" data-row-hdr="${r}">${r + 1}</th>`;
+        const freezeRowStyle = s.freezeRows > 0 && r === s.freezeRows - 1 ? ` style="border-bottom:2px solid var(--freeze-line,#666666) !important"` : "";
+        tbody += `<th class="row-hdr ${isRowAct ? "active" : ""}" data-row-hdr="${r}"${freezeRowStyle}>${r + 1}</th>`;
       }
       let fLeft = s.settings.showHeadings ? 38 : 0;
       for (let c = 0; c < freezeCols; c++) {
@@ -1991,6 +2066,7 @@
           <button class="rib-ico ${ac.bold ? "active" : ""}" title="${esc(t("bold_tip"))}" data-cmd="home.bold"><b>B</b></button>
           <button class="rib-ico ${ac.italic ? "active" : ""}" title="${esc(t("italic_tip"))}" data-cmd="home.italic"><i>I</i></button>
           <button class="rib-ico ${ac.underline ? "active" : ""}" title="${esc(t("underline_tip"))}" data-cmd="home.underline"><u>U</u></button>
+          <button class="rib-ico ${ac.strikethrough ? "active" : ""}" title="${esc(t("strike_tip"))}" data-cmd="home.strike"><s>S</s></button>
         </div>
         <div class="rib-row">
           <button class="rib-ico" title="${esc(t("currency_tip"))}" data-cmd="home.currency"><b>$</b></button>
@@ -2025,6 +2101,7 @@
         <div class="ctx-sep"></div>
         <button class="ctx-item" data-cmd="home.insert_row" data-close-ctx="1"><span>${esc(t("ctx_insert_row"))}</span></button>
         <button class="ctx-item" data-cmd="home.delete_row" data-close-ctx="1"><span>${esc(t("ctx_delete_row"))}</span></button>
+        <button class="ctx-item" data-cmd="home.clear_contents" data-close-ctx="1"><span>${esc(t("ctx_clear_contents"))}</span><span class="k">Del</span></button>
         <div class="ctx-sep"></div>
         <button class="ctx-item" data-cmd="data.filter_toggle" data-close-ctx="1"><span>${esc(t("ctx_filter"))}</span><span class="k">›</span></button>
         <button class="ctx-item" data-cmd="data.sort_asc" data-close-ctx="1"><span>${esc(t("ctx_sort_az"))}</span></button>
@@ -2083,9 +2160,9 @@
       const active = state.borderLineStyle === ls.id;
       let prev = "";
       if (ls.id === "none") {
-        prev = `<span style="font-size:10.5px;color:var(--text-muted)">${esc(t("bstyle_none"))}</span>`;
+        prev = `<span style="display:block;width:100%;height:1px;border-bottom:1px dashed var(--grid-line)"></span>`;
       } else if (ls.dbl) {
-        prev = `<svg viewBox="0 0 110 12" preserveAspectRatio="none"><line x1="0" y1="4" x2="110" y2="4" stroke="${esc(col)}" stroke-width="1.2"/><line x1="0" y1="8" x2="110" y2="8" stroke="${esc(col)}" stroke-width="1.2"/></svg>`;
+        prev = `<svg viewBox="0 0 110 12" preserveAspectRatio="none"><line x1="0" y1="3.5" x2="110" y2="3.5" stroke="${esc(col)}" stroke-width="1"/><line x1="0" y1="8.5" x2="110" y2="8.5" stroke="${esc(col)}" stroke-width="1"/></svg>`;
       } else {
         const dash = ls.dash ? ` stroke-dasharray="${ls.dash}"` : "";
         prev = `<svg viewBox="0 0 110 12" preserveAspectRatio="none"><line x1="0" y1="6" x2="110" y2="6" stroke="${esc(col)}" stroke-width="${ls.width}"${dash}/></svg>`;
@@ -2093,7 +2170,7 @@
       return `<button class="line-style-opt ${active ? "active" : ""}" data-pick-line-style="${ls.id}"${closeOnPick ? ` data-auto-pencil="1"` : ""}>
         <span class="line-style-chk">${active ? "✓" : ""}</span>
         <span class="line-style-prev">${prev}</span>
-        ${ls.id === "none" ? "" : `<span class="line-style-lbl">${esc(t(ls.labelKey))}</span>`}
+        <span class="line-style-lbl">${esc(t(ls.labelKey))}</span>
       </button>`;
     }).join("");
   }

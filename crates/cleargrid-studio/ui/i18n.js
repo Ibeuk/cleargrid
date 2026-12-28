@@ -3649,6 +3649,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "Keep the first column visible while scrolling",
     unfreeze_panes: "Unfreeze Panes",
     unfreeze_desc: "Unlock all rows and columns to scroll normally",
+    ctx_clear_contents: "Clear Contents",
   });
   Object.assign(DICTS.ru, {
     border_double_bottom: "Двойная нижняя граница",
@@ -3706,6 +3707,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "Всегда показывать первый столбец при прокрутке",
     unfreeze_panes: "Снять закрепление областей",
     unfreeze_desc: "Разблокировать все строки и столбцы листа",
+    ctx_clear_contents: "Очистить содержимое",
   });
   Object.assign(DICTS.uk, {
     border_double_bottom: "Подвійна нижня межа",
@@ -3763,6 +3765,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "Залишати перший стовпець видимим під час прокрутки",
     unfreeze_panes: "Зняти закріплення областей",
     unfreeze_desc: "Розблокувати всі рядки та стовпці аркуша",
+    ctx_clear_contents: "Очистити вміст",
   });
   Object.assign(DICTS.de, {
     border_double_bottom: "Doppelte Rahmenlinie unten",
@@ -3820,6 +3823,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "Erste Spalte beim Scrollen sichtbar halten",
     unfreeze_panes: "Fixierung aufheben",
     unfreeze_desc: "Alle Zeilen und Spalten wieder freigeben",
+    ctx_clear_contents: "Inhalte löschen",
   });
   Object.assign(DICTS.fr, {
     border_double_bottom: "Bordure inférieure double",
@@ -3877,6 +3881,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "Garder la première colonne visible au défilement",
     unfreeze_panes: "Libérer les volets",
     unfreeze_desc: "Déverrouiller toutes les lignes et colonnes",
+    ctx_clear_contents: "Effacer le contenu",
   });
   Object.assign(DICTS.es, {
     border_double_bottom: "Borde doble inferior",
@@ -3934,6 +3939,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "Mantener visible la primera columna al desplazarse",
     unfreeze_panes: "Movilizar paneles",
     unfreeze_desc: "Desbloquear todas las filas y columnas",
+    ctx_clear_contents: "Borrar contenido",
   });
   Object.assign(DICTS.ar, {
     border_double_bottom: "حد سفلي مزدوج",
@@ -3991,6 +3997,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "إبقاء العمود الأول مرئياً أثناء التمرير",
     unfreeze_panes: "إلغاء تجميد الأجزاء",
     unfreeze_desc: "فتح جميع الصفوف والأعمدة للتمرير العادي",
+    ctx_clear_contents: "مسح المحتويات",
   });
   Object.assign(DICTS.ja, {
     border_double_bottom: "下二重罫線",
@@ -4048,6 +4055,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "スクロール時に先頭列を常に表示する",
     unfreeze_panes: "ウィンドウ枠固定の解除",
     unfreeze_desc: "すべての行・列の固定を解除する",
+    ctx_clear_contents: "数式と値のクリア",
   });
   Object.assign(DICTS.zh, {
     border_double_bottom: "双底框线",
@@ -4105,6 +4113,7 @@ window.CG_I18N = (function () {
     freeze_col_desc: "滚动时保持左侧列可见",
     unfreeze_panes: "取消冻结窗格",
     unfreeze_desc: "解锁所有行和列以正常滚动",
+    ctx_clear_contents: "清除内容",
   });
 
   function makeT(snap) {
