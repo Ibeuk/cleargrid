@@ -6,6 +6,17 @@ use std::cell::Cell;
 
 thread_local! {
     static DETERMINISTIC_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+    static DATE_1904_SYSTEM: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Switches the active workbook date system for subsequent evaluations on this thread.
+pub fn set_date_system_1904(enabled: bool) {
+    DATE_1904_SYSTEM.with(|c| c.set(enabled));
+}
+
+/// Returns true when the 1904 date system is active for this thread.
+pub fn is_date_1904() -> bool {
+    DATE_1904_SYSTEM.with(|c| c.get())
 }
 
 /// Returns true when deterministic clock/RNG mode is active (tests/oracle).

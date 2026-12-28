@@ -44,7 +44,7 @@ impl Default for ZipLimits {
             max_entries: 10_000,
             max_entry_uncompressed_bytes: 64 * 1024 * 1024,
             max_total_uncompressed_bytes: 256 * 1024 * 1024,
-            max_compression_ratio: 100,
+            max_compression_ratio: 300,
         }
     }
 }

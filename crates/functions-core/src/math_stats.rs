@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use engine_core::{CellError, CellValue};
+use engine_core::{normalize_number, CellError, CellValue};
 
 use crate::helpers::{as_number, collect_numbers, flatten_values, matches_criteria};
 
@@ -260,8 +260,34 @@ fn fn_average(args: &[CellValue]) -> Result<CellValue, CellError> {
 }
 
 fn fn_count(args: &[CellValue]) -> Result<CellValue, CellError> {
-    let nums = collect_numbers(args, true)?;
-    Ok(CellValue::number(nums.len() as f64))
+    // COUNT counts numeric values (and direct booleans/numeric text) while
+    // ignoring text, blanks, and errors contained inside referenced ranges.
+    let mut count = 0usize;
+    for a in args {
+        match a {
+            CellValue::Error(e) => return Err(*e),
+            CellValue::Number(n) => {
+                normalize_number(*n)?;
+                count += 1;
+            }
+            CellValue::Bool(_) => count += 1,
+            CellValue::Text(s) => {
+                if s.trim().parse::<f64>().is_ok() {
+                    count += 1;
+                }
+            }
+            CellValue::Array { values, .. } => {
+                for item in values {
+                    if let CellValue::Number(n) = item {
+                        normalize_number(*n)?;
+                        count += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(CellValue::number(count as f64))
 }
 
 fn fn_countif(args: &[CellValue]) -> Result<CellValue, CellError> {

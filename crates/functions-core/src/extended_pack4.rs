@@ -369,20 +369,31 @@ pub fn dispatch(name: &str, args: &[CellValue]) -> Option<CellValue> {
             let (lo, hi) = if e >= s { (s, e) } else { (e, s) };
             let mut days = 0i64;
             for d in lo..=hi {
+                let d1900 = if crate::helpers::is_date_1904() {
+                    d + crate::date_fin_eng::DATE_1904_OFFSET
+                } else {
+                    d
+                };
                 // Excel serial 1 = 1900-01-01 (Monday=1..Sunday=7 via ((d+5)%7)+1)
-                let wd = (d + 5).rem_euclid(7) + 1;
+                let wd = (d1900 + 5).rem_euclid(7) + 1;
                 if wd <= 5 { days += 1; }
             }
             CellValue::number(sign * days as f64)
         }
         "WORKDAY" | "WORKDAY.INTL" => {
             if args.len() < 2 { return Some(CellValue::Error(CellError::Value)); }
-            let mut cur = match as_number(&args[0]) { Ok(v) => v.floor() as i64, Err(e) => return Some(CellValue::Error(e)) };
+            let start_serial = match as_number(&args[0]) { Ok(v) => v.floor() as i64, Err(e) => return Some(CellValue::Error(e)) };
+            let mut cur = start_serial;
             let mut left = match as_number(&args[1]) { Ok(v) => v.trunc() as i64, Err(e) => return Some(CellValue::Error(e)) };
             let step = if left >= 0 { 1 } else { -1 };
             while left != 0 {
                 cur += step;
-                let wd = (cur + 5).rem_euclid(7) + 1;
+                let cur_1900 = if crate::helpers::is_date_1904() {
+                    cur + crate::date_fin_eng::DATE_1904_OFFSET
+                } else {
+                    cur
+                };
+                let wd = (cur_1900 + 5).rem_euclid(7) + 1;
                 if wd <= 5 { left -= step; }
             }
             CellValue::number(cur as f64)
@@ -406,14 +417,22 @@ pub fn dispatch(name: &str, args: &[CellValue]) -> Option<CellValue> {
         }
         "NOW" => {
             if crate::helpers::is_deterministic_mode() {
-                CellValue::number(46_380.5)
+                let mut s = 46_380.5;
+                if crate::helpers::is_date_1904() {
+                    s -= crate::date_fin_eng::DATE_1904_OFFSET as f64;
+                }
+                CellValue::number(s)
             } else {
                 CellValue::number(current_excel_serial(true))
             }
         }
         "TODAY" => {
             if crate::helpers::is_deterministic_mode() {
-                CellValue::number(46_380.0)
+                let mut s = 46_380.0;
+                if crate::helpers::is_date_1904() {
+                    s -= crate::date_fin_eng::DATE_1904_OFFSET as f64;
+                }
+                CellValue::number(s)
             } else {
                 CellValue::number(current_excel_serial(false))
             }
@@ -907,7 +926,10 @@ fn current_excel_serial(include_time: bool) -> f64 {
     let dur = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let secs = dur.as_secs_f64();
     // 1970-01-01 = Excel serial 25569 (1900 date system with slot 60)
-    let serial = 25_569.0 + secs / 86_400.0;
+    let mut serial = 25_569.0 + secs / 86_400.0;
+    if crate::helpers::is_date_1904() {
+        serial -= crate::date_fin_eng::DATE_1904_OFFSET as f64;
+    }
     if include_time { serial } else { serial.floor() }
 }
 

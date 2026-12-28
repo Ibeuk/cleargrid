@@ -92,7 +92,11 @@ fn civil_from_days(z: i64) -> (i32, u32, u32) {
     (y as i32, m as u32, d as u32)
 }
 
-/// Converts civil (y, m, d) to 1900 spreadsheet serial preserving legacy slot 60 = 1900-02-29.
+/// Offset in days between the 1900 and 1904 Excel date systems.
+pub(crate) const DATE_1904_OFFSET: i64 = 1462;
+
+/// Converts civil (y, m, d) to the active workbook date system serial.
+/// In the 1900 system this preserves legacy slot 60 = 1900-02-29.
 pub(crate) fn civil_to_serial_1900(mut y: i32, mut m: i32, d: i32) -> Result<i64, CellError> {
     if (0..1900).contains(&y) {
         y += 1900;
@@ -105,15 +109,22 @@ pub(crate) fn civil_to_serial_1900(mut y: i32, mut m: i32, d: i32) -> Result<i64
         m -= 12;
         y += 1;
     }
-    if y == 1900 && m == 2 && d == 29 {
-        return Ok(60);
-    }
-    let epoch = days_from_civil(1899, 12, 31);
-    let target = days_from_civil(y, m as u32, 1) + (d as i64 - 1);
-    let mut serial = target - epoch;
-    if serial >= 60 {
-        serial += 1;
-    }
+    let serial_1900 = if y == 1900 && m == 2 && d == 29 {
+        60
+    } else {
+        let epoch = days_from_civil(1899, 12, 31);
+        let target = days_from_civil(y, m as u32, 1) + (d as i64 - 1);
+        let mut serial = target - epoch;
+        if serial >= 60 {
+            serial += 1;
+        }
+        serial
+    };
+    let serial = if crate::helpers::is_date_1904() {
+        serial_1900 - DATE_1904_OFFSET
+    } else {
+        serial_1900
+    };
     if serial < 0 {
         return Err(CellError::Num);
     }
@@ -124,13 +135,18 @@ pub(crate) fn serial_1900_to_civil(serial: i64) -> Result<(i32, u32, u32), CellE
     if serial < 0 {
         return Err(CellError::Num);
     }
-    if serial == 0 {
+    let serial_1900 = if crate::helpers::is_date_1904() {
+        serial + DATE_1904_OFFSET
+    } else {
+        serial
+    };
+    if serial_1900 == 0 {
         return Ok((1900, 1, 0));
     }
-    if serial == 60 {
+    if serial_1900 == 60 {
         return Ok((1900, 2, 29));
     }
-    let adj = if serial > 60 { serial - 1 } else { serial };
+    let adj = if serial_1900 > 60 { serial_1900 - 1 } else { serial_1900 };
     let epoch = days_from_civil(1899, 12, 31);
     Ok(civil_from_days(epoch + adj))
 }
@@ -208,11 +224,16 @@ fn fn_weekday(args: &[CellValue]) -> Result<CellValue, CellError> {
     if serial < 0 {
         return Err(CellError::Num);
     }
+    let serial_1900 = if crate::helpers::is_date_1904() {
+        serial + DATE_1904_OFFSET
+    } else {
+        serial
+    };
     let return_type = args.get(1).map_or(Ok(1), |v| as_number(v).map(|n| n.trunc() as i32))?;
     // Exact Excel 1900 serial weekday convention (Lotus 1900-02-29 bug):
     // serial 0 (1900-01-00) = Sat (dow_sun0=6), serial 1 (1900-01-01) = Sun (dow_sun0=0),
     // serial 60 (1900-02-29) = Wed (dow_sun0=3), serial 61 (1900-03-01) = Thu (dow_sun0=4).
-    let dow_sun0 = (serial + 6).rem_euclid(7);
+    let dow_sun0 = (serial_1900 + 6).rem_euclid(7);
     let val = match return_type {
         1 => dow_sun0 + 1,
         2 => ((dow_sun0 + 6) % 7) + 1,
