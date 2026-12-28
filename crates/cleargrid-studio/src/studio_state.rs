@@ -2824,10 +2824,44 @@ impl StudioState {
             }
             "home.border" => {
                 let b = payload.get("style").and_then(Value::as_str).unwrap_or("all").to_owned();
+                let line_style = payload.get("lineStyle").and_then(Value::as_str).unwrap_or("").to_owned();
+                let color = payload.get("color").and_then(Value::as_str).unwrap_or("").to_owned();
                 self.push_undo();
-                self.apply_border_to_selection(&b);
+                self.apply_border_to_selection_styled(&b, &line_style, &color);
                 self.dirty = true;
                 msg = format!("Border: {}", b);
+            }
+            "home.border_edge" => {
+                let row = payload.get("row").and_then(Value::as_u64).unwrap_or(self.active_row as u64) as u32;
+                let col = payload.get("col").and_then(Value::as_u64).unwrap_or(self.active_col as u64) as u32;
+                let edge = payload.get("edge").and_then(Value::as_str).unwrap_or("b").to_owned();
+                let erase = payload.get("erase").and_then(Value::as_bool).unwrap_or(false);
+                let line_style = payload.get("lineStyle").and_then(Value::as_str).unwrap_or("thin").to_owned();
+                let color = payload.get("color").and_then(Value::as_str).unwrap_or("").to_owned();
+                self.push_undo();
+                if erase || line_style == "none" {
+                    self.clear_single_border_edge(row, col, &edge);
+                    msg = "Erased border edge".to_owned();
+                } else {
+                    self.set_single_border_edge(row, col, &edge, &line_style, &color);
+                    msg = format!("Border edge: {}", edge);
+                }
+                self.dirty = true;
+            }
+            "home.border_draw_range" => {
+                let r0 = payload.get("r0").and_then(Value::as_u64).unwrap_or(self.sel_r0 as u64) as u32;
+                let c0 = payload.get("c0").and_then(Value::as_u64).unwrap_or(self.sel_c0 as u64) as u32;
+                let r1 = payload.get("r1").and_then(Value::as_u64).unwrap_or(self.sel_r1 as u64) as u32;
+                let c1 = payload.get("c1").and_then(Value::as_u64).unwrap_or(self.sel_c1 as u64) as u32;
+                let mode = payload.get("mode").and_then(Value::as_str).unwrap_or("outside").to_owned();
+                let line_style = payload.get("lineStyle").and_then(Value::as_str).unwrap_or("thin").to_owned();
+                let color = payload.get("color").and_then(Value::as_str).unwrap_or("").to_owned();
+                let (ra, rb) = (r0.min(r1), r0.max(r1));
+                let (ca, cb) = (c0.min(c1), c0.max(c1));
+                self.push_undo();
+                self.apply_border_to_bounds(ra, ca, rb, cb, &mode, &line_style, &color);
+                self.dirty = true;
+                msg = format!("Border: {}", mode);
             }
             "home.align_h" => {
                 let a = payload.get("value").and_then(Value::as_str).unwrap_or("left").to_owned();
@@ -2864,16 +2898,71 @@ impl StudioState {
             }
             "home.merge" => {
                 let bounds = self.selection_bounds();
+                let mode = payload.get("mode").and_then(Value::as_str).unwrap_or("toggle");
                 self.push_undo();
-                if let Some(pos) = self.active_extra().merged.iter().position(|m| *m == bounds) {
-                    self.active_extra_mut().merged.remove(pos);
-                    msg = "Unmerged cells".to_owned();
-                } else if bounds.0 != bounds.2 || bounds.1 != bounds.3 {
-                    self.active_extra_mut().merged.push(bounds);
-                    self.apply_to_selection(|m| m.h_align = "center".to_owned());
-                    msg = format!("Merged {}", range_a1(bounds.0, bounds.1, bounds.2, bounds.3));
-                } else {
-                    msg = "Select multiple cells to merge".to_owned();
+                match mode {
+                    "unmerge" => {
+                        let before = self.active_extra().merged.len();
+                        self.active_extra_mut().merged.retain(|&(a, b, c, d)| {
+                            !(a <= bounds.2 && c >= bounds.0 && b <= bounds.3 && d >= bounds.1)
+                        });
+                        if self.active_extra().merged.len() < before {
+                            msg = "Unmerged cells".to_owned();
+                        } else {
+                            msg = "No merged cells in selection".to_owned();
+                        }
+                    }
+                    "merge_across" => {
+                        if bounds.1 < bounds.3 {
+                            self.active_extra_mut().merged.retain(|&(a, b, c, d)| {
+                                !(a <= bounds.2 && c >= bounds.0 && b <= bounds.3 && d >= bounds.1)
+                            });
+                            for r in bounds.0..=bounds.2 {
+                                self.active_extra_mut().merged.push((r, bounds.1, r, bounds.3));
+                            }
+                            msg = format!("Merged across {}", range_a1(bounds.0, bounds.1, bounds.2, bounds.3));
+                        } else {
+                            msg = "Select multiple columns to merge across".to_owned();
+                        }
+                    }
+                    "merge_cells" => {
+                        if bounds.0 != bounds.2 || bounds.1 != bounds.3 {
+                            self.active_extra_mut().merged.retain(|&(a, b, c, d)| {
+                                !(a <= bounds.2 && c >= bounds.0 && b <= bounds.3 && d >= bounds.1)
+                            });
+                            self.active_extra_mut().merged.push(bounds);
+                            msg = format!("Merged {}", range_a1(bounds.0, bounds.1, bounds.2, bounds.3));
+                        } else {
+                            msg = "Select multiple cells to merge".to_owned();
+                        }
+                    }
+                    "merge_center" => {
+                        if bounds.0 != bounds.2 || bounds.1 != bounds.3 {
+                            self.active_extra_mut().merged.retain(|&(a, b, c, d)| {
+                                !(a <= bounds.2 && c >= bounds.0 && b <= bounds.3 && d >= bounds.1)
+                            });
+                            self.active_extra_mut().merged.push(bounds);
+                            self.apply_to_selection(|m| m.h_align = "center".to_owned());
+                            msg = format!("Merged {}", range_a1(bounds.0, bounds.1, bounds.2, bounds.3));
+                        } else {
+                            msg = "Select multiple cells to merge".to_owned();
+                        }
+                    }
+                    _ => {
+                        if let Some(pos) = self.active_extra().merged.iter().position(|&(a, b, c, d)| {
+                            (a, b, c, d) == bounds
+                                || (bounds.0 >= a && bounds.2 <= c && bounds.1 >= b && bounds.3 <= d)
+                        }) {
+                            self.active_extra_mut().merged.remove(pos);
+                            msg = "Unmerged cells".to_owned();
+                        } else if bounds.0 != bounds.2 || bounds.1 != bounds.3 {
+                            self.active_extra_mut().merged.push(bounds);
+                            self.apply_to_selection(|m| m.h_align = "center".to_owned());
+                            msg = format!("Merged {}", range_a1(bounds.0, bounds.1, bounds.2, bounds.3));
+                        } else {
+                            msg = "Select multiple cells to merge".to_owned();
+                        }
+                    }
                 }
                 self.dirty = true;
             }
@@ -3226,23 +3315,30 @@ impl StudioState {
                     max_len = max_len.max(disp.chars().count());
                 }
                 let width = ((max_len as u32) * 7 + 28).clamp(56, 360);
+                self.push_undo();
                 self.active_extra_mut().col_widths.insert(col, width);
+                self.dirty = true;
                 msg = format!("AutoFit column {} to {}px", col_to_letters(col), width);
             }
             "home.set_col_width" => {
                 let col = payload.get("col").and_then(Value::as_u64).unwrap_or(self.active_col as u64) as u32;
                 let w = payload.get("width").and_then(Value::as_u64).unwrap_or(DEFAULT_COL_W as u64).clamp(40, 480) as u32;
+                self.push_undo();
                 self.active_extra_mut().col_widths.insert(col, w);
+                self.dirty = true;
                 msg = format!("Column {} width {}px", col_to_letters(col), w);
             }
             "home.set_row_height" => {
                 let row = payload.get("row").and_then(Value::as_u64).unwrap_or(self.active_row as u64) as u32;
                 let h = payload.get("height").and_then(Value::as_u64).unwrap_or(DEFAULT_ROW_H as u64).clamp(16, 160) as u32;
+                self.push_undo();
                 self.active_extra_mut().row_heights.insert(row, h);
+                self.dirty = true;
                 msg = format!("Row {} height {}px", row + 1, h);
             }
             "home.hide_row" => {
                 let row = payload.get("row").and_then(Value::as_u64).unwrap_or(self.active_row as u64) as u32;
+                self.push_undo();
                 self.active_extra_mut().hidden_rows.insert(row);
                 self.dirty = true;
                 self.recalc_all();
@@ -3250,6 +3346,7 @@ impl StudioState {
             }
             "home.hide_col" => {
                 let col = payload.get("col").and_then(Value::as_u64).unwrap_or(self.active_col as u64) as u32;
+                self.push_undo();
                 self.active_extra_mut().hidden_cols.insert(col);
                 self.dirty = true;
                 msg = format!("Column {} hidden", col_to_letters(col));
@@ -3953,11 +4050,13 @@ impl StudioState {
                 msg = format!("Ruler {}", if self.settings.show_ruler { "ON" } else { "OFF" });
             }
             "view.freeze_top_row" => {
+                self.push_undo();
                 self.active_extra_mut().freeze_rows = 1;
                 self.active_extra_mut().freeze_cols = 0;
                 msg = "Froze top row".to_owned();
             }
             "view.freeze_first_col" => {
+                self.push_undo();
                 self.active_extra_mut().freeze_rows = 0;
                 self.active_extra_mut().freeze_cols = 1;
                 msg = "Froze first column".to_owned();
@@ -3965,11 +4064,13 @@ impl StudioState {
             "view.freeze_panes" => {
                 let r = self.active_row;
                 let c = self.active_col;
+                self.push_undo();
                 self.active_extra_mut().freeze_rows = r;
                 self.active_extra_mut().freeze_cols = c;
                 msg = format!("Froze panes at {}", addr_a1(r, c));
             }
             "view.unfreeze" => {
+                self.push_undo();
                 self.active_extra_mut().freeze_rows = 0;
                 self.active_extra_mut().freeze_cols = 0;
                 msg = "Unfroze panes".to_owned();
@@ -4231,60 +4332,248 @@ impl StudioState {
         }
     }
 
+    #[allow(dead_code)]
     fn apply_border_to_selection(&mut self, mode: &str) {
+        self.apply_border_to_selection_styled(mode, "", "");
+    }
+
+    fn apply_border_to_selection_styled(&mut self, mode: &str, line_style: &str, color: &str) {
         let (r0, c0, r1, c1) = self.selection_bounds();
+        self.apply_border_to_bounds(r0, c0, r1, c1, mode, line_style, color);
+    }
+
+    fn apply_border_to_bounds(
+        &mut self,
+        r0: u32,
+        c0: u32,
+        r1: u32,
+        c1: u32,
+        mode: &str,
+        line_style: &str,
+        color: &str,
+    ) {
+        let clean_style = line_style.trim();
+        let clean_color = normalize_border_color(color);
+        let base_edge = |default_style: &str| -> BorderEdge {
+            let st = if !clean_style.is_empty() && clean_style != "none" {
+                clean_style
+            } else {
+                default_style
+            };
+            BorderEdge {
+                style: st.to_owned(),
+                color: clean_color.clone(),
+            }
+        };
         let ex = self.active_extra_mut();
+        if mode == "none" {
+            for r in r0..=r1 {
+                for c in c0..=c1 {
+                    if let Some(m) = ex.meta.get_mut(&(r, c)) {
+                        m.border = "none".to_owned();
+                    }
+                }
+            }
+            if r0 > 0 {
+                for c in c0..=c1 {
+                    if let Some(m) = ex.meta.get_mut(&(r0 - 1, c)) {
+                        let mut full = parse_border_full(&m.border);
+                        if full.b.is_some() {
+                            full.b = None;
+                            m.border = format_border_full(&full);
+                        }
+                    }
+                }
+            }
+            for c in c0..=c1 {
+                if let Some(m) = ex.meta.get_mut(&(r1 + 1, c)) {
+                    let mut full = parse_border_full(&m.border);
+                    if full.t.is_some() {
+                        full.t = None;
+                        m.border = format_border_full(&full);
+                    }
+                }
+            }
+            if c0 > 0 {
+                for r in r0..=r1 {
+                    if let Some(m) = ex.meta.get_mut(&(r, c0 - 1)) {
+                        let mut full = parse_border_full(&m.border);
+                        if full.r.is_some() {
+                            full.r = None;
+                            m.border = format_border_full(&full);
+                        }
+                    }
+                }
+            }
+            for r in r0..=r1 {
+                if let Some(m) = ex.meta.get_mut(&(r, c1 + 1)) {
+                    let mut full = parse_border_full(&m.border);
+                    if full.l.is_some() {
+                        full.l = None;
+                        m.border = format_border_full(&full);
+                    }
+                }
+            }
+            return;
+        }
         for r in r0..=r1 {
             for c in c0..=c1 {
                 let m = ex.meta.entry((r, c)).or_default();
-                let (mut t, mut ri, mut b, mut l) = parse_border_key(&m.border);
+                let mut full = parse_border_full(&m.border);
                 match mode {
-                    "none" => {
-                        t = 0; ri = 0; b = 0; l = 0;
-                    }
                     "all" => {
-                        t = 1; ri = 1; b = 1; l = 1;
+                        let e = base_edge("thin");
+                        full.t = Some(e.clone());
+                        full.r = Some(e.clone());
+                        full.b = Some(e.clone());
+                        full.l = Some(e);
                     }
                     "outside" => {
-                        if r == r0 { t = 1; }
-                        if r == r1 { b = 1; }
-                        if c == c0 { l = 1; }
-                        if c == c1 { ri = 1; }
+                        let e = base_edge("thin");
+                        if r == r0 { full.t = Some(e.clone()); }
+                        if r == r1 { full.b = Some(e.clone()); }
+                        if c == c0 { full.l = Some(e.clone()); }
+                        if c == c1 { full.r = Some(e); }
                     }
                     "thick_box" => {
-                        if r == r0 { t = 2; }
-                        if r == r1 { b = 2; }
-                        if c == c0 { l = 2; }
-                        if c == c1 { ri = 2; }
+                        let e = BorderEdge { style: "medium".to_owned(), color: clean_color.clone() };
+                        if r == r0 { full.t = Some(e.clone()); }
+                        if r == r1 { full.b = Some(e.clone()); }
+                        if c == c0 { full.l = Some(e.clone()); }
+                        if c == c1 { full.r = Some(e); }
                     }
                     "inside" => {
-                        if r > r0 { t = 1; }
-                        if r < r1 { b = 1; }
-                        if c > c0 { l = 1; }
-                        if c < c1 { ri = 1; }
+                        let e = base_edge("thin");
+                        if r > r0 { full.t = Some(e.clone()); }
+                        if r < r1 { full.b = Some(e.clone()); }
+                        if c > c0 { full.l = Some(e.clone()); }
+                        if c < c1 { full.r = Some(e); }
+                    }
+                    "inside_h" => {
+                        let e = base_edge("thin");
+                        if r > r0 { full.t = Some(e.clone()); }
+                        if r < r1 { full.b = Some(e); }
+                    }
+                    "inside_v" => {
+                        let e = base_edge("thin");
+                        if c > c0 { full.l = Some(e.clone()); }
+                        if c < c1 { full.r = Some(e); }
                     }
                     "top" => {
-                        if r == r0 { t = 1; }
+                        if r == r0 { full.t = Some(base_edge("thin")); }
                     }
                     "bottom" => {
-                        if r == r1 { b = 1; }
+                        if r == r1 { full.b = Some(base_edge("thin")); }
+                    }
+                    "double_bottom" => {
+                        if r == r1 {
+                            full.b = Some(BorderEdge { style: "double".to_owned(), color: clean_color.clone() });
+                        }
+                    }
+                    "thick_bottom" => {
+                        if r == r1 {
+                            full.b = Some(BorderEdge { style: "medium".to_owned(), color: clean_color.clone() });
+                        }
                     }
                     "left" => {
-                        if c == c0 { l = 1; }
+                        if c == c0 { full.l = Some(base_edge("thin")); }
                     }
                     "right" => {
-                        if c == c1 { ri = 1; }
+                        if c == c1 { full.r = Some(base_edge("thin")); }
                     }
                     "top_bottom" => {
-                        if r == r0 { t = 1; }
-                        if r == r1 { b = 3; }
+                        if r == r0 {
+                            full.t = Some(BorderEdge { style: "thin".to_owned(), color: clean_color.clone() });
+                        }
+                        if r == r1 {
+                            full.b = Some(BorderEdge { style: "double".to_owned(), color: clean_color.clone() });
+                        }
+                    }
+                    "top_thin_bottom_thin" => {
+                        if r == r0 {
+                            full.t = Some(BorderEdge { style: "thin".to_owned(), color: clean_color.clone() });
+                        }
+                        if r == r1 {
+                            full.b = Some(BorderEdge { style: "thin".to_owned(), color: clean_color.clone() });
+                        }
+                    }
+                    "top_thick_bottom" => {
+                        if r == r0 {
+                            full.t = Some(BorderEdge { style: "thin".to_owned(), color: clean_color.clone() });
+                        }
+                        if r == r1 {
+                            full.b = Some(BorderEdge { style: "medium".to_owned(), color: clean_color.clone() });
+                        }
+                    }
+                    "diag_down" => {
+                        full.dd = Some(base_edge("thin"));
+                    }
+                    "diag_up" => {
+                        full.du = Some(base_edge("thin"));
                     }
                     other => {
-                        let (ot, or_, ob, ol) = parse_border_key(other);
-                        t = ot; ri = or_; b = ob; l = ol;
+                        full = parse_border_full(other);
                     }
                 }
-                m.border = format_border_key(t, ri, b, l);
+                m.border = format_border_full(&full);
+            }
+        }
+    }
+
+    fn set_single_border_edge(&mut self, row: u32, col: u32, edge: &str, line_style: &str, color: &str) {
+        let st = if line_style.is_empty() || line_style == "none" { "thin" } else { line_style };
+        let be = BorderEdge {
+            style: st.to_owned(),
+            color: normalize_border_color(color),
+        };
+        let ex = self.active_extra_mut();
+        let m = ex.meta.entry((row, col)).or_default();
+        let mut full = parse_border_full(&m.border);
+        match edge {
+            "t" => full.t = Some(be),
+            "r" => full.r = Some(be),
+            "b" => full.b = Some(be),
+            "l" => full.l = Some(be),
+            "dd" => full.dd = Some(be),
+            "du" => full.du = Some(be),
+            _ => {}
+        }
+        m.border = format_border_full(&full);
+    }
+
+    fn clear_single_border_edge(&mut self, row: u32, col: u32, edge: &str) {
+        let ex = self.active_extra_mut();
+        if let Some(m) = ex.meta.get_mut(&(row, col)) {
+            let mut full = parse_border_full(&m.border);
+            match edge {
+                "t" => full.t = None,
+                "r" => full.r = None,
+                "b" => full.b = None,
+                "l" => full.l = None,
+                "dd" => full.dd = None,
+                "du" => full.du = None,
+                _ => {}
+            }
+            m.border = format_border_full(&full);
+        }
+        let neighbor = match edge {
+            "t" if row > 0 => Some((row - 1, col, "b")),
+            "b" => Some((row + 1, col, "t")),
+            "l" if col > 0 => Some((row, col - 1, "r")),
+            "r" => Some((row, col + 1, "l")),
+            _ => None,
+        };
+        if let Some((nr, nc, nedge)) = neighbor {
+            if let Some(m) = ex.meta.get_mut(&(nr, nc)) {
+                let mut full = parse_border_full(&m.border);
+                match nedge {
+                    "t" => full.t = None,
+                    "r" => full.r = None,
+                    "b" => full.b = None,
+                    "l" => full.l = None,
+                    _ => {}
+                }
+                m.border = format_border_full(&full);
             }
         }
     }
@@ -4815,7 +5104,8 @@ impl StudioState {
             for (&(r, c), m) in &ex.meta {
                 let nf_code = match m.num_fmt.as_str() {
                     "custom" => m.custom_fmt.clone(),
-                    "currency" | "accounting" => "$#,##0.00".to_owned(),
+                    "currency" => "$#,##0.00".to_owned(),
+                    "accounting" => "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)".to_owned(),
                     "percent" => "0%".to_owned(),
                     "percent1" => "+0.0%;-0.0%;0.0%".to_owned(),
                     "percent2" => "0.00%".to_owned(),
@@ -4824,7 +5114,10 @@ impl StudioState {
                     "number2" => "0.00".to_owned(),
                     "integer" => "0".to_owned(),
                     "scientific" => "0.00E+00".to_owned(),
-                    "date" => "d-mmm-yy".to_owned(),
+                    "date" | "short_date" => "d-mmm-yy".to_owned(),
+                    "long_date" => "dddd, mmmm d, yyyy".to_owned(),
+                    "fraction" => "# ?/?".to_owned(),
+                    "text" => "@".to_owned(),
                     "time" => "hh:mm".to_owned(),
                     _ => String::new(),
                 };
@@ -4968,6 +5261,7 @@ impl StudioState {
                 if !st.num_fmt.is_empty() {
                     match st.num_fmt.as_str() {
                         "$#,##0.00" => m.num_fmt = "currency".to_owned(),
+                        "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)" => m.num_fmt = "accounting".to_owned(),
                         "0%" => m.num_fmt = "percent".to_owned(),
                         "+0.0%;-0.0%;0.0%" => m.num_fmt = "percent1".to_owned(),
                         "0.00%" => m.num_fmt = "percent2".to_owned(),
@@ -4977,6 +5271,9 @@ impl StudioState {
                         "0" => m.num_fmt = "integer".to_owned(),
                         "0.00E+00" => m.num_fmt = "scientific".to_owned(),
                         "d-mmm-yy" => m.num_fmt = "date".to_owned(),
+                        "dddd, mmmm d, yyyy" => m.num_fmt = "long_date".to_owned(),
+                        "# ?/?" => m.num_fmt = "fraction".to_owned(),
+                        "@" => m.num_fmt = "text".to_owned(),
                         "hh:mm" => m.num_fmt = "time".to_owned(),
                         other => {
                             m.num_fmt = "custom".to_owned();
@@ -5527,6 +5824,133 @@ fn fmt_ref(r: u32, c: u32, abs_row: bool, abs_col: bool) -> String {
     }
     s.push_str(&(r + 1).to_string());
     s
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct BorderEdge {
+    style: String,
+    color: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct BorderFull {
+    t: Option<BorderEdge>,
+    r: Option<BorderEdge>,
+    b: Option<BorderEdge>,
+    l: Option<BorderEdge>,
+    dd: Option<BorderEdge>,
+    du: Option<BorderEdge>,
+}
+
+fn normalize_border_color(color: &str) -> String {
+    let c = color.trim();
+    if c.is_empty() {
+        return String::new();
+    }
+    let hex = c.trim_start_matches('#');
+    if hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        format!("#{}", hex.to_ascii_uppercase())
+    } else if hex.len() == 3 && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        let mut out = String::from("#");
+        for b in hex.bytes() {
+            let ch = (b as char).to_ascii_uppercase();
+            out.push(ch);
+            out.push(ch);
+        }
+        out
+    } else {
+        String::new()
+    }
+}
+
+fn parse_border_full(key: &str) -> BorderFull {
+    if let Some(spec) = key.strip_prefix("x:") {
+        let mut out = BorderFull::default();
+        for part in spec.split(';') {
+            let Some((k, v)) = part.split_once('=') else { continue };
+            let (st, col) = match v.split_once('@') {
+                Some((s, c)) => (s.trim(), normalize_border_color(c)),
+                None => (v.trim(), String::new()),
+            };
+            if st.is_empty() || st == "none" {
+                continue;
+            }
+            let edge = Some(BorderEdge { style: st.to_owned(), color: col });
+            match k.trim() {
+                "t" => out.t = edge,
+                "r" => out.r = edge,
+                "b" => out.b = edge,
+                "l" => out.l = edge,
+                "dd" => out.dd = edge,
+                "du" => out.du = edge,
+                _ => {}
+            }
+        }
+        return out;
+    }
+    let (t, r, b, l) = parse_border_key(key);
+    let to_edge = |n: u8| -> Option<BorderEdge> {
+        let st = match n {
+            1 => "thin",
+            2 => "medium",
+            3 => "double",
+            _ => return None,
+        };
+        Some(BorderEdge { style: st.to_owned(), color: String::new() })
+    };
+    BorderFull {
+        t: to_edge(t),
+        r: to_edge(r),
+        b: to_edge(b),
+        l: to_edge(l),
+        dd: None,
+        du: None,
+    }
+}
+
+fn format_border_full(full: &BorderFull) -> String {
+    let is_legacy = |e: &Option<BorderEdge>| match e {
+        None => true,
+        Some(ed) => ed.color.is_empty() && matches!(ed.style.as_str(), "thin" | "medium" | "double"),
+    };
+    if full.dd.is_none()
+        && full.du.is_none()
+        && is_legacy(&full.t)
+        && is_legacy(&full.r)
+        && is_legacy(&full.b)
+        && is_legacy(&full.l)
+    {
+        let code = |e: &Option<BorderEdge>| match e.as_ref().map(|x| x.style.as_str()) {
+            Some("thin") => 1u8,
+            Some("medium") => 2u8,
+            Some("double") => 3u8,
+            _ => 0u8,
+        };
+        return format_border_key(code(&full.t), code(&full.r), code(&full.b), code(&full.l));
+    }
+    let mut parts = Vec::new();
+    let push_e = |out: &mut Vec<String>, k: &str, e: &Option<BorderEdge>| {
+        if let Some(ed) = e {
+            if !ed.style.is_empty() && ed.style != "none" {
+                if ed.color.is_empty() {
+                    out.push(format!("{k}={}", ed.style));
+                } else {
+                    out.push(format!("{k}={}@{}", ed.style, ed.color));
+                }
+            }
+        }
+    };
+    push_e(&mut parts, "t", &full.t);
+    push_e(&mut parts, "r", &full.r);
+    push_e(&mut parts, "b", &full.b);
+    push_e(&mut parts, "l", &full.l);
+    push_e(&mut parts, "dd", &full.dd);
+    push_e(&mut parts, "du", &full.du);
+    if parts.is_empty() {
+        "none".to_owned()
+    } else {
+        format!("x:{}", parts.join(";"))
+    }
 }
 
 fn parse_border_key(key: &str) -> (u8, u8, u8, u8) {

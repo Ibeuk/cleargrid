@@ -41,6 +41,8 @@ pub fn command_catalog() -> Vec<CommandInfoDto> {
         ("home.fg_color", "Font Color", "Home", ""),
         ("home.bg_color", "Fill Color", "Home", ""),
         ("home.border", "Borders", "Home", ""),
+        ("home.border_edge", "Draw / Erase Border Edge", "Home", ""),
+        ("home.border_draw_range", "Draw Border / Grid Range", "Home", ""),
         ("home.align_h", "Horizontal Alignment", "Home", ""),
         ("home.align_v", "Vertical Alignment", "Home", ""),
         ("home.indent_inc", "Increase Indent", "Home", ""),

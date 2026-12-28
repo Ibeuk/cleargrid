@@ -70,4 +70,7 @@ window.CG_ICONS = {
   normalView: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 6h12M6 2v12"/></svg>`,
   pageBreak: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="2" y="2" width="12" height="12" rx="1"/><path d="M2 8h12M8 2v12" stroke-dasharray="2 2"/></svg>`,
   pageLayout: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><rect x="3" y="2" width="10" height="12" rx="1"/><path d="M5 5h6M5 8h6M5 11h4"/></svg>`,
+  pencil: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 20l4.5-1 11-11-3.5-3.5-11 11z"/><path d="M13.5 6.5l3.5 3.5"/></svg>`,
+  pencilGrid: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="14" height="14" rx="1"/><path d="M10 4v14M3 11h14"/><path d="M14 21l2.2-.6 5-5-1.6-1.6-5 5z" fill="var(--accent-soft)" stroke="var(--accent)"/></svg>`,
+  eraser: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M7 20h13"/><path d="M5.5 14.5l9-9a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-9 9a2 2 0 0 1-2.8 0l-2.2-2.2a2 2 0 0 1 0-2.8z" fill="var(--coral-soft)" stroke="var(--coral)"/><path d="M11 9l4 4" stroke="var(--coral)"/></svg>`,
 };

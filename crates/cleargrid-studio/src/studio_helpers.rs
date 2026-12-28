@@ -203,11 +203,20 @@ pub fn format_number_value(v: f64, fmt: &str, custom: &str) -> String {
         fmt
     };
     match mode {
-        "currency" | "accounting" | "$#,##0.00" => {
+        "currency" | "$#,##0.00" => {
             if v < 0.0 {
                 format!("-${}", format_thousands(-v, 2))
             } else {
                 format!("${}", format_thousands(v, 2))
+            }
+        }
+        "accounting" | "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)" => {
+            if v.abs() < 1e-12 {
+                "$ -".to_owned()
+            } else if v < 0.0 {
+                format!("$ ({})", format_thousands(-v, 2))
+            } else {
+                format!("$ {}", format_thousands(v, 2))
             }
         }
         "percent" | "0%" => format!("{:.0}%", v * 100.0),
@@ -225,7 +234,17 @@ pub fn format_number_value(v: f64, fmt: &str, custom: &str) -> String {
         "number2" | "0.00" => format!("{:.2}", v),
         "integer" | "0" => format!("{:.0}", v),
         "scientific" | "0.00E+00" => format!("{:.2E}", v),
-        "date" | "d-mmm-yy" => format_serial_date(v),
+        "date" | "short_date" | "d-mmm-yy" | "m/d/yyyy" => format_serial_date(v),
+        "long_date" | "dddd, mmmm d, yyyy" => format_serial_date_long(v),
+        "fraction" | "# ?/?" => format_fraction(v),
+        "text" | "@" => {
+            if (v - v.round()).abs() < 1e-10 && v.abs() < 1e12 {
+                format!("{:.0}", v.round())
+            } else {
+                let s = format!("{:.10}", v);
+                s.trim_end_matches('0').trim_end_matches('.').to_owned()
+            }
+        }
         "time" | "hh:mm" => {
             let frac = (v - v.floor()).abs();
             let total_min = (frac * 1440.0).round() as u32;
@@ -270,7 +289,7 @@ pub fn format_serial_date(serial: f64) -> String {
     }
     // Lotus 1900 bug compatible conversion
     let adj = if days >= 60 { days - 1 } else { days };
-    let z = adj + 719468 - 30_686;
+    let z = adj + 719468 - 25_568;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = (z - era * 146097) as u64;
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
@@ -283,6 +302,81 @@ pub fn format_serial_date(serial: f64) -> String {
     let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let mon = months.get((m as usize).saturating_sub(1)).copied().unwrap_or("Jan");
     format!("{}-{}-{:02}", d, mon, y.rem_euclid(100))
+}
+
+fn serial_to_ymd(serial: f64) -> Option<(i64, u64, u64, usize)> {
+    let days = serial.floor() as i64;
+    if days <= 0 {
+        return None;
+    }
+    let adj = if days >= 60 { days - 1 } else { days };
+    let z = adj + 719468 - 25_568;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = (z - era * 146097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    // Excel serial 1 = 1900-01-01 (Monday), day 60 is legacy 1900-02-29
+    let weekday = (adj.rem_euclid(7)) as usize; // adj=1 => 1=Monday, 0=Sunday
+    Some((y, m, d, weekday))
+}
+
+pub fn format_serial_date_long(serial: f64) -> String {
+    let Some((y, m, d, wd)) = serial_to_ymd(serial) else {
+        return "#NUM!".to_owned();
+    };
+    let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    let months = [
+        "January", "February", "March", "April", "May", "June",
+        "July", "August", "September", "October", "November", "December",
+    ];
+    let dn = days.get(wd).copied().unwrap_or("Monday");
+    let mn = months.get((m as usize).saturating_sub(1)).copied().unwrap_or("January");
+    format!("{dn}, {mn} {d}, {y}")
+}
+
+pub fn format_fraction(v: f64) -> String {
+    if !v.is_finite() {
+        return "#NUM!".to_owned();
+    }
+    let neg = v < 0.0;
+    let abs = v.abs();
+    let whole = abs.floor() as i64;
+    let frac = abs - whole as f64;
+    if frac < 1e-6 {
+        return if neg { format!("-{whole}") } else { format!("{whole}") };
+    }
+    let mut best_n = 0i64;
+    let mut best_d = 1i64;
+    let mut best_err = f64::MAX;
+    for d in 1..=99i64 {
+        let n = (frac * d as f64).round() as i64;
+        if n == 0 || n == d {
+            continue;
+        }
+        let err = (frac - n as f64 / d as f64).abs();
+        if err < best_err - 1e-12 {
+            best_err = err;
+            best_n = n;
+            best_d = d;
+            if err < 1e-6 {
+                break;
+            }
+        }
+    }
+    if best_n == 0 {
+        return if neg { format!("-{whole}") } else { format!("{whole}") };
+    }
+    let sign = if neg { "-" } else { "" };
+    if whole == 0 {
+        format!("{sign}{best_n}/{best_d}")
+    } else {
+        format!("{sign}{whole} {best_n}/{best_d}")
+    }
 }
 
 pub fn cell_value_to_string(v: &CellValue) -> String {

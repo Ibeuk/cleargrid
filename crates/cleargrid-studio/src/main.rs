@@ -742,4 +742,178 @@ mod tests {
         assert_eq!(border2("C3"), "none");
         let _ = std::fs::remove_file(&path);
     }
+
+    #[test]
+    fn no_border_clears_shared_neighbor_edges() {
+        let mut st = StudioState::new_demo();
+        let border_of = |st: &StudioState, addr: &str| {
+            st.snapshot()
+                .cells
+                .into_iter()
+                .find(|c| c.addr == addr)
+                .map(|c| c.border)
+                .unwrap_or_else(|| "none".to_owned())
+        };
+        // Clear any demo borders in A1:E5 first
+        st.dispatch("cell.select", json!({ "row": 0, "col": 0, "rowEnd": 4, "colEnd": 4 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "none" })).unwrap();
+
+        // Apply all borders to 3x3 block B2:D4
+        st.dispatch("cell.select", json!({ "row": 1, "col": 1, "rowEnd": 3, "colEnd": 3 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "all" })).unwrap();
+        assert_eq!(border_of(&st, "B2"), "all");
+        assert_eq!(border_of(&st, "D2"), "all");
+        assert_eq!(border_of(&st, "B4"), "all");
+
+        // Clear 2x2 sub-block B2:C3 -> must clear shared left edge on D2, D3 and shared top edge on B4, C4
+        st.dispatch("cell.select", json!({ "row": 1, "col": 1, "rowEnd": 2, "colEnd": 2 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "none" })).unwrap();
+        assert_eq!(border_of(&st, "B2"), "none");
+        assert_eq!(border_of(&st, "C3"), "none");
+        // D2/D3 must lose 'l' (remain t,r,b)
+        assert_eq!(border_of(&st, "D2"), "e:trb", "D2 shared left edge must be cleared");
+        assert_eq!(border_of(&st, "D3"), "e:trb", "D3 shared left edge must be cleared");
+        // B4/C4 must lose 't' (remain r,b,l)
+        assert_eq!(border_of(&st, "B4"), "e:rbl", "B4 shared top edge must be cleared");
+        assert_eq!(border_of(&st, "C4"), "e:rbl", "C4 shared top edge must be cleared");
+        // D4 is untouched
+        assert_eq!(border_of(&st, "D4"), "all");
+
+        // Also verify reverse neighbor: right edge on A1 cleared when B1 clears none
+        st.dispatch("cell.select", json!({ "row": 0, "col": 0 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "right" })).unwrap();
+        assert_eq!(border_of(&st, "A1"), "right");
+        st.dispatch("cell.select", json!({ "row": 0, "col": 1 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "none" })).unwrap();
+        assert_eq!(border_of(&st, "A1"), "none", "A1 shared right edge must be cleared when B1 clears none");
+    }
+
+    #[test]
+    fn thick_box_and_extended_border_styles_round_trip() {
+        let mut st = StudioState::new_demo();
+        let border_of = |st: &StudioState, addr: &str| {
+            st.snapshot()
+                .cells
+                .into_iter()
+                .find(|c| c.addr == addr)
+                .map(|c| c.border)
+                .unwrap_or_else(|| "none".to_owned())
+        };
+        st.dispatch("cell.select", json!({ "row": 5, "col": 1, "rowEnd": 7, "colEnd": 3 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "none" })).unwrap();
+        st.dispatch("home.border", json!({ "style": "thick_box" })).unwrap();
+        assert_eq!(border_of(&st, "B6"), "e:TL", "thick_box top-left must use medium(2) edges");
+        assert_eq!(border_of(&st, "D8"), "e:RB", "thick_box bottom-right must use medium(2) edges");
+        assert_eq!(border_of(&st, "C7"), "none");
+
+        // Extended style + custom color on single populated cell F2
+        st.dispatch("cell.select", json!({ "row": 1, "col": 5 })).unwrap();
+        st.dispatch("cell.set", json!({ "row": 1, "col": 5, "value": "Dashed" })).unwrap();
+        st.dispatch("home.border", json!({ "style": "all", "lineStyle": "dashed", "color": "#DC2626" })).unwrap();
+        assert_eq!(border_of(&st, "F2"), "x:t=dashed@#DC2626;r=dashed@#DC2626;b=dashed@#DC2626;l=dashed@#DC2626");
+
+        let path = std::env::temp_dir()
+            .join("cleargrid_studio_ext_borders_rt.xlsx")
+            .to_string_lossy()
+            .to_string();
+        st.save_path(&path).unwrap();
+        let mut st2 = StudioState::new_demo();
+        st2.open_path(&path).unwrap();
+        assert_eq!(border_of(&st2, "B6"), "e:TL");
+        assert_eq!(border_of(&st2, "F2"), "x:t=dashed@#DC2626;r=dashed@#DC2626;b=dashed@#DC2626;l=dashed@#DC2626");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn erase_border_edge_clears_shared_neighbor() {
+        let mut st = StudioState::new_demo();
+        let border_of = |st: &StudioState, addr: &str| {
+            st.snapshot()
+                .cells
+                .into_iter()
+                .find(|c| c.addr == addr)
+                .map(|c| c.border)
+                .unwrap_or_else(|| "none".to_owned())
+        };
+        st.dispatch("cell.select", json!({ "row": 9, "col": 1, "rowEnd": 9, "colEnd": 2 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "none" })).unwrap();
+        st.dispatch("home.border", json!({ "style": "all" })).unwrap();
+        st.dispatch("home.border_edge", json!({ "row": 9, "col": 1, "edge": "r", "erase": true })).unwrap();
+        assert_eq!(border_of(&st, "B10"), "e:tbl", "erasing B10 right edge must remove r");
+        assert_eq!(border_of(&st, "C10"), "e:trb", "erasing B10 right edge must also remove C10 left edge");
+    }
+
+    #[test]
+    fn undo_redo_restores_border_clear_fill_row_height_and_merge() {
+        let mut st = StudioState::new_demo();
+        let cell_of = |st: &StudioState, addr: &str| {
+            st.snapshot().cells.into_iter().find(|c| c.addr == addr)
+        };
+        assert!(!st.snapshot().can_undo, "initial undo stack must be empty");
+
+        // 1. Border clear + Undo
+        st.dispatch("cell.select", json!({ "row": 1, "col": 1, "rowEnd": 2, "colEnd": 2 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "all" })).unwrap();
+        assert_eq!(cell_of(&st, "B2").unwrap().border, "all");
+        st.dispatch("cell.select", json!({ "row": 1, "col": 1 })).unwrap();
+        st.dispatch("home.border", json!({ "style": "none" })).unwrap();
+        assert_eq!(cell_of(&st, "B2").unwrap().border, "none");
+        assert_eq!(cell_of(&st, "C2").unwrap().border, "e:trb");
+        st.dispatch("home.undo", json!({})).unwrap();
+        assert_eq!(cell_of(&st, "B2").unwrap().border, "all");
+        assert_eq!(cell_of(&st, "C2").unwrap().border, "all");
+
+        // 2. Fill color + Undo
+        st.dispatch("home.bg_color", json!({ "color": "#FEF08A" })).unwrap();
+        assert_eq!(cell_of(&st, "B2").unwrap().bg_color, "#FEF08A");
+        st.dispatch("home.undo", json!({})).unwrap();
+        assert_eq!(cell_of(&st, "B2").unwrap().bg_color, "");
+
+        // 3. Row height + Undo
+        let prev_h = st.snapshot().row_heights.get(&1).copied().unwrap_or(20);
+        st.dispatch("home.set_row_height", json!({ "row": 1, "height": 48 })).unwrap();
+        assert_eq!(st.snapshot().row_heights.get(&1).copied(), Some(48));
+        st.dispatch("home.undo", json!({})).unwrap();
+        assert_eq!(st.snapshot().row_heights.get(&1).copied().unwrap_or(20), prev_h);
+
+        // 4. Merge + Undo
+        st.dispatch("cell.select", json!({ "row": 12, "col": 1, "rowEnd": 12, "colEnd": 3 })).unwrap();
+        st.dispatch("home.merge", json!({ "mode": "merge_center" })).unwrap();
+        assert_eq!(cell_of(&st, "B13").unwrap().merged_span, Some((1, 3)));
+        st.dispatch("home.undo", json!({})).unwrap();
+        assert!(cell_of(&st, "B13").and_then(|c| c.merged_span).is_none());
+        assert!(st.snapshot().can_redo, "redo stack must be active after undo");
+    }
+
+    #[test]
+    fn freeze_top_row_and_first_col_are_mutually_exclusive() {
+        let mut st = StudioState::new_demo();
+        st.dispatch("view.freeze_top_row", json!({})).unwrap();
+        let s1 = st.snapshot();
+        assert_eq!((s1.freeze_rows, s1.freeze_cols), (1, 0));
+
+        st.dispatch("view.freeze_first_col", json!({})).unwrap();
+        let s2 = st.snapshot();
+        assert_eq!((s2.freeze_rows, s2.freeze_cols), (0, 1), "freeze_first_col must clear freeze_rows");
+
+        st.dispatch("view.freeze_top_row", json!({})).unwrap();
+        let s3 = st.snapshot();
+        assert_eq!((s3.freeze_rows, s3.freeze_cols), (1, 0), "freeze_top_row must clear freeze_cols");
+
+        st.dispatch("view.unfreeze", json!({})).unwrap();
+        let s4 = st.snapshot();
+        assert_eq!((s4.freeze_rows, s4.freeze_cols), (0, 0));
+    }
+
+    #[test]
+    fn number_formats_accounting_long_date_fraction_text() {
+        use crate::studio_helpers::format_number_value;
+        assert_eq!(format_number_value(1234.5, "accounting", ""), "$ 1,234.50");
+        assert_eq!(format_number_value(-50.0, "accounting", ""), "$ (50.00)");
+        assert_eq!(format_number_value(0.0, "accounting", ""), "$ -");
+        assert_eq!(format_number_value(1.5, "fraction", ""), "1 1/2");
+        assert_eq!(format_number_value(0.25, "fraction", ""), "1/4");
+        assert_eq!(format_number_value(42.0, "text", ""), "42");
+        assert_eq!(format_number_value(45658.0, "long_date", ""), "Wednesday, January 1, 2025");
+    }
 }

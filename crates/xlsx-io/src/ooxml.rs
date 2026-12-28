@@ -1492,23 +1492,12 @@ fn parse_cell_xfs(styles_xml: &str) -> Vec<CellStyleSpec> {
     let mut borders_parsed: Vec<String> = Vec::new();
     if let Some(bs) = styles_xml.find("<borders") {
         if let Some(be) = styles_xml[bs..].find("</borders>") {
-            let mut b_rest = &styles_xml[bs..bs + be];
+            let section = &styles_xml[bs..bs + be];
+            let mut b_rest = section.find('>').map(|gt| &section[gt + 1..]).unwrap_or("");
             while let Some(p) = b_rest.find("<border") {
                 let Some(e) = b_rest[p..].find("</border>") else { break };
                 let body = &b_rest[p..p + e];
-                let side_style = |tag: &str| -> &str {
-                    let needle = format!("<{} style=\"", tag);
-                    let Some(sp) = body.find(&needle) else { return "" };
-                    let rest = &body[sp + needle.len()..];
-                    let Some(se) = rest.find('"') else { return "" };
-                    &rest[..se]
-                };
-                let bname = border_ooxml_to_key(
-                    side_style("top"),
-                    side_style("right"),
-                    side_style("bottom"),
-                    side_style("left"),
-                );
+                let bname = parse_border_element_ooxml(body);
                 borders_parsed.push(bname);
                 b_rest = &b_rest[p + e + 9..];
             }
@@ -1584,21 +1573,68 @@ fn parse_cell_xfs(styles_xml: &str) -> Vec<CellStyleSpec> {
     out
 }
 
-fn border_key_to_ooxml(key: &str) -> String {
-    let side = |tag: &str, style: &str| {
+pub(crate) fn border_key_to_ooxml(key: &str) -> String {
+    let side = |tag: &str, style: &str, color: &str| {
         if style.is_empty() {
             format!("<{tag}/>")
-        } else {
+        } else if color.is_empty() {
             format!("<{tag} style=\"{style}\"/>")
+        } else {
+            let hex = color.trim_start_matches('#');
+            let argb = if hex.len() == 6 {
+                format!("FF{}", hex.to_ascii_uppercase())
+            } else {
+                hex.to_ascii_uppercase()
+            };
+            format!("<{tag} style=\"{style}\"><color rgb=\"{argb}\"/></{tag}>")
         }
     };
+    if let Some(spec) = key.strip_prefix("x:") {
+        let mut t = ("", "");
+        let mut r = ("", "");
+        let mut b = ("", "");
+        let mut l = ("", "");
+        let mut d = ("", "");
+        let mut diag_down = false;
+        let mut diag_up = false;
+        for part in spec.split(';') {
+            let Some((k, v)) = part.split_once('=') else { continue };
+            let (st, col) = match v.split_once('@') {
+                Some((s, c)) => (s, c),
+                None => (v, ""),
+            };
+            match k {
+                "t" => t = (st, col),
+                "r" => r = (st, col),
+                "b" => b = (st, col),
+                "l" => l = (st, col),
+                "dd" => { diag_down = true; d = (st, col); }
+                "du" => { diag_up = true; d = (st, col); }
+                _ => {}
+            }
+        }
+        let attrs = match (diag_up, diag_down) {
+            (true, true) => " diagonalUp=\"1\" diagonalDown=\"1\"",
+            (true, false) => " diagonalUp=\"1\"",
+            (false, true) => " diagonalDown=\"1\"",
+            _ => "",
+        };
+        return format!(
+            "<border{attrs}>{}{}{}{}{}</border>",
+            side("left", l.0, l.1),
+            side("right", r.0, r.1),
+            side("top", t.0, t.1),
+            side("bottom", b.0, b.1),
+            side("diagonal", d.0, d.1),
+        );
+    }
     let (t, r, b, l) = match key {
         "all" => ("thin", "thin", "thin", "thin"),
         "thick_box" => ("medium", "medium", "medium", "medium"),
         "top" => ("thin", "", "", ""),
         "bottom" => ("", "", "thin", ""),
         "left" => ("", "", "", "thin"),
-        "right" => ("", "", "", ""),
+        "right" => ("", "thin", "", ""),
         "top_bottom" => ("thin", "", "double", ""),
         s if s.starts_with("e:") => {
             let spec = &s[2..];
@@ -1633,14 +1669,102 @@ fn border_key_to_ooxml(key: &str) -> String {
         }
         _ => ("", "", "", ""),
     };
-    let r = if key == "right" { "thin" } else { r };
     format!(
         "<border>{}{}{}{}<diagonal/></border>",
-        side("left", l),
-        side("right", r),
-        side("top", t),
-        side("bottom", b),
+        side("left", l, ""),
+        side("right", r, ""),
+        side("top", t, ""),
+        side("bottom", b, ""),
     )
+}
+
+pub(crate) fn parse_border_element_ooxml(body: &str) -> String {
+    let parse_side = |tag: &str| -> (String, String) {
+        let open = format!("<{tag}");
+        let Some(sp) = body.find(&open) else {
+            return (String::new(), String::new());
+        };
+        let rest = &body[sp + open.len()..];
+        let Some(next) = rest.as_bytes().first().copied() else {
+            return (String::new(), String::new());
+        };
+        if next != b' ' && next != b'>' && next != b'/' {
+            return (String::new(), String::new());
+        }
+        let Some(gt) = rest.find('>') else {
+            return (String::new(), String::new());
+        };
+        let attr_part = &rest[..gt];
+        let style = extract_attr(attr_part, "style").unwrap_or_default();
+        if style.is_empty() || attr_part.ends_with('/') {
+            return (style, String::new());
+        }
+        let close = format!("</{tag}>");
+        let inner = rest[gt + 1..]
+            .find(&close)
+            .map(|ce| &rest[gt + 1..gt + 1 + ce])
+            .unwrap_or("");
+        let color = if let Some(cp) = inner.find("<color") {
+            let crest = &inner[cp..];
+            let cend = crest.find('>').unwrap_or(crest.len());
+            if let Some(rgb) = extract_attr(&crest[..cend], "rgb") {
+                let hex = rgb.trim_start_matches('#');
+                if hex.len() == 8 {
+                    format!("#{}", &hex[2..])
+                } else if hex.len() == 6 {
+                    format!("#{hex}")
+                } else {
+                    String::new()
+                }
+            } else {
+                String::new()
+            }
+        } else {
+            String::new()
+        };
+        (style, color)
+    };
+    let (ts, tc) = parse_side("top");
+    let (rs, rc) = parse_side("right");
+    let (bs, bc) = parse_side("bottom");
+    let (ls, lc) = parse_side("left");
+    let (ds, dc) = parse_side("diagonal");
+    let head = body.find('>').map(|i| &body[..i]).unwrap_or("");
+    let diag_down = head.contains("diagonalDown=\"1\"") || head.contains("diagonalDown=\"true\"");
+    let diag_up = head.contains("diagonalUp=\"1\"") || head.contains("diagonalUp=\"true\"");
+    let is_legacy_style = |s: &str| matches!(s, "" | "none" | "thin" | "medium" | "thick" | "double");
+    let has_color = !tc.is_empty() || !rc.is_empty() || !bc.is_empty() || !lc.is_empty() || !dc.is_empty();
+    let has_diag = (diag_down || diag_up) && !ds.is_empty();
+    let has_ext_style = !is_legacy_style(&ts) || !is_legacy_style(&rs) || !is_legacy_style(&bs) || !is_legacy_style(&ls);
+    if has_color || has_diag || has_ext_style {
+        let mut parts = Vec::new();
+        let push_side = |out: &mut Vec<String>, k: &str, s: &str, c: &str| {
+            if !s.is_empty() && s != "none" {
+                if c.is_empty() {
+                    out.push(format!("{k}={s}"));
+                } else {
+                    out.push(format!("{k}={s}@{c}"));
+                }
+            }
+        };
+        push_side(&mut parts, "t", &ts, &tc);
+        push_side(&mut parts, "r", &rs, &rc);
+        push_side(&mut parts, "b", &bs, &bc);
+        push_side(&mut parts, "l", &ls, &lc);
+        if diag_down && !ds.is_empty() && ds != "none" {
+            push_side(&mut parts, "dd", &ds, &dc);
+        }
+        if diag_up && !ds.is_empty() && ds != "none" {
+            push_side(&mut parts, "du", &ds, &dc);
+        }
+        if parts.is_empty() {
+            "none".to_owned()
+        } else {
+            format!("x:{}", parts.join(";"))
+        }
+    } else {
+        border_ooxml_to_key(&ts, &rs, &bs, &ls)
+    }
 }
 
 fn border_ooxml_to_key(t: &str, r: &str, b: &str, l: &str) -> String {
