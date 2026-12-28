@@ -241,7 +241,7 @@ fn to_proper(s: &str) -> String {
 
 fn fn_len(args: &[CellValue]) -> Result<CellValue, CellError> {
     let s = as_text(args.first().ok_or(CellError::Value)?)?;
-    Ok(CellValue::number(s.chars().count() as f64))
+    Ok(CellValue::number(s.encode_utf16().count() as f64))
 }
 
 fn fn_left_right(args: &[CellValue], left: bool) -> Result<CellValue, CellError> {
@@ -254,13 +254,32 @@ fn fn_left_right(args: &[CellValue], left: bool) -> Result<CellValue, CellError>
         1
     };
     let chars: Vec<char> = s.chars().collect();
-    let res: String = if left {
-        chars.into_iter().take(n).collect()
+    if left {
+        let mut used = 0usize;
+        let mut out = String::new();
+        for ch in chars {
+            let u = ch.len_utf16();
+            if used + u > n {
+                break;
+            }
+            used += u;
+            out.push(ch);
+        }
+        Ok(CellValue::Text(out))
     } else {
-        let start = chars.len().saturating_sub(n);
-        chars.into_iter().skip(start).collect()
-    };
-    Ok(CellValue::Text(res))
+        let mut used = 0usize;
+        let mut picked: Vec<char> = Vec::new();
+        for ch in chars.into_iter().rev() {
+            let u = ch.len_utf16();
+            if used + u > n {
+                break;
+            }
+            used += u;
+            picked.push(ch);
+        }
+        picked.reverse();
+        Ok(CellValue::Text(picked.into_iter().collect()))
+    }
 }
 
 fn fn_mid(args: &[CellValue]) -> Result<CellValue, CellError> {
@@ -269,8 +288,18 @@ fn fn_mid(args: &[CellValue]) -> Result<CellValue, CellError> {
     let start = as_number(&args[1])?.trunc() as isize;
     let count = as_number(&args[2])?.trunc() as isize;
     if start < 1 || count < 0 { return Err(CellError::Value); }
-    let res: String = s.chars().skip((start - 1) as usize).take(count as usize).collect();
-    Ok(CellValue::Text(res))
+    let mut pos = 0usize;
+    let mut taken = 0usize;
+    let mut out = String::new();
+    for ch in s.chars() {
+        let u = ch.len_utf16();
+        if pos >= (start as usize - 1) && taken + u <= count as usize {
+            out.push(ch);
+            taken += u;
+        }
+        pos += u;
+    }
+    Ok(CellValue::Text(out))
 }
 
 fn fn_concat(args: &[CellValue]) -> Result<CellValue, CellError> {

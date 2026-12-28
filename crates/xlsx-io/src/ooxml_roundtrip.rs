@@ -564,6 +564,111 @@ fn formula_has_attrs(raw: &str) -> bool {
     open != "<f"
 }
 
+fn shared_col_to_num(letters: &str) -> Option<i64> {
+    if letters.is_empty() || !letters.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let mut n = 0i64;
+    for b in letters.bytes() {
+        n = n * 26 + i64::from(b.to_ascii_uppercase() - b'A' + 1);
+    }
+    if (1..=16_384).contains(&n) {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+/// Shifts relative A1 references in a shared-formula master text by `(drow, dcol)`.
+fn shift_shared_formula_refs(formula: &str, drow: i64, dcol: i64) -> String {
+    if drow == 0 && dcol == 0 {
+        return formula.to_owned();
+    }
+    let bytes = formula.as_bytes();
+    let mut out = String::with_capacity(formula.len() + 8);
+    let mut i = 0usize;
+    let mut in_dq = false;
+    let mut in_sq = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'"' {
+            in_dq = !in_dq;
+            out.push('"');
+            i += 1;
+            continue;
+        }
+        if b == b'\'' {
+            in_sq = !in_sq;
+            out.push('\'');
+            i += 1;
+            continue;
+        }
+        if in_dq || in_sq {
+            let ch = formula[i..].chars().next().unwrap_or('?');
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        if b == b'$' || b.is_ascii_alphabetic() {
+            let start = i;
+            while i < bytes.len()
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'$' || bytes[i] == b'_')
+            {
+                i += 1;
+            }
+            let tok = &formula[start..i];
+            let next_ch = bytes.get(i).copied();
+            if next_ch == Some(b'(') || next_ch == Some(b'!') {
+                out.push_str(tok);
+                continue;
+            }
+            let abs_col = tok.starts_with('$');
+            let rest = if abs_col { &tok[1..] } else { tok };
+            let col_end = rest
+                .bytes()
+                .position(|c| !c.is_ascii_alphabetic())
+                .unwrap_or(rest.len());
+            if col_end == 0 || col_end == rest.len() {
+                out.push_str(tok);
+                continue;
+            }
+            let col_str = &rest[..col_end];
+            let after_col = &rest[col_end..];
+            let abs_row = after_col.starts_with('$');
+            let row_str = if abs_row { &after_col[1..] } else { after_col };
+            if row_str.is_empty() || !row_str.bytes().all(|c| c.is_ascii_digit()) {
+                out.push_str(tok);
+                continue;
+            }
+            let (Some(c0), Ok(r1)) = (shared_col_to_num(col_str), row_str.parse::<i64>()) else {
+                out.push_str(tok);
+                continue;
+            };
+            let new_c = if abs_col { c0 } else { c0 + dcol };
+            let new_r = if abs_row { r1 } else { r1 + drow };
+            if new_c < 1 || new_r < 1 {
+                out.push_str("#REF!");
+            } else {
+                if abs_col {
+                    out.push('$');
+                }
+                match col_index_to_label(new_c as u32) {
+                    Ok(label) => out.push_str(&label),
+                    Err(_) => out.push_str("#REF!"),
+                }
+                if abs_row {
+                    out.push('$');
+                }
+                out.push_str(&new_r.to_string());
+            }
+            continue;
+        }
+        out.push(b as char);
+        i += 1;
+    }
+    out
+}
+
 fn parse_comments_xml(xml: &str, sheet: &mut SheetModel) {
     if validate_xml_safety(xml).is_err() {
         return;
@@ -1045,6 +1150,7 @@ fn parse_sheet_xml(
         }
     }
 
+    let mut shared_masters: BTreeMap<usize, (CellCoord, String)> = BTreeMap::new();
     let mut c_rest = xml;
     while let Some(pos) = c_rest.find("<c ") {
         let open_end = c_rest[pos..]
@@ -1073,13 +1179,49 @@ fn parse_sheet_xml(
                         }
                     }
                 }
+                if let Some(cm) = extract_attr(tag, "cm") {
+                    sheet.cell_cm.insert(a1.coord, cm);
+                }
                 let raw_f = extract_raw_formula(body);
+                let mut formula: Option<String> = None;
+                let mut shared_child_formula: Option<String> = None;
                 if let Some(raw) = &raw_f {
                     if formula_has_attrs(raw) {
                         sheet.formula_xml.insert(a1.coord, raw.clone());
                     }
+                    let is_shared = extract_attr(raw, "t").as_deref() == Some("shared");
+                    let txt = formula_text_from_raw(raw);
+                    if is_shared {
+                        if let Some(si) =
+                            extract_attr(raw, "si").and_then(|s| s.parse::<usize>().ok())
+                        {
+                            if let Some(text) = txt {
+                                if !text.is_empty() {
+                                    shared_masters
+                                        .insert(si, (a1.coord, text.clone()));
+                                    formula = Some(text);
+                                } else if let Some((mcoord, mtext)) = shared_masters.get(&si) {
+                                    let drow = i64::from(a1.coord.row) - i64::from(mcoord.row);
+                                    let dcol = i64::from(a1.coord.col) - i64::from(mcoord.col);
+                                    shared_child_formula =
+                                        Some(shift_shared_formula_refs(mtext, drow, dcol));
+                                }
+                            } else if let Some((mcoord, mtext)) = shared_masters.get(&si) {
+                                let drow = i64::from(a1.coord.row) - i64::from(mcoord.row);
+                                let dcol = i64::from(a1.coord.col) - i64::from(mcoord.col);
+                                shared_child_formula =
+                                    Some(shift_shared_formula_refs(mtext, drow, dcol));
+                            }
+                        } else {
+                            formula = txt;
+                        }
+                    } else {
+                        formula = txt;
+                    }
                 }
-                let formula = raw_f.as_deref().and_then(formula_text_from_raw);
+                if let Some(text) = shared_child_formula {
+                    sheet.shared_formulas.insert(a1.coord, text);
+                }
                 let t_attr = extract_attr(tag, "t");
                 let val = match t_attr.as_deref() {
                     Some("b") => {
@@ -1106,9 +1248,7 @@ fn parse_sheet_xml(
                         }
                     }
                     Some("inlineStr") => {
-                        let v = extract_element(body, "t")
-                            .map(|s| xml_unescape(&s))
-                            .unwrap_or_default();
+                        let v = extract_all_text(body);
                         CellValue::Text(v)
                     }
                     Some("str") => {
@@ -1660,6 +1800,11 @@ fn format_cell_xml_raw(coord_ref: &str, value: &CellValue, raw_f: &str) -> Strin
         CellValue::Bool(b) => {
             let v = if *b { "1" } else { "0" };
             format!("<c r=\"{coord_ref}\" t=\"b\">{raw_f}<v>{v}</v></c>")
+        }
+        CellValue::Error(CellError::Spill | CellError::Calc) => {
+            // Dynamic-array error caches are not valid stored values in ECMA-376;
+            // emit the formula without a cached `<v>` so Excel recalculates it.
+            format!("<c r=\"{coord_ref}\">{raw_f}</c>")
         }
         CellValue::Error(e) => {
             format!(
@@ -2528,6 +2673,11 @@ pub fn write_package(pkg: &WorkbookPackage) -> Result<Vec<u8>, PackageError> {
                         let repl = format!("<c r=\"{addr}\" s=\"{xf_id}\"");
                         cell_xml = cell_xml.replacen(&needle, &repl, 1);
                     }
+                }
+                if let Some(cm) = s.cell_cm.get(&coord) {
+                    let needle = format!("<c r=\"{addr}\"");
+                    let repl = format!("<c r=\"{addr}\" cm=\"{}\"", xml_escape(cm));
+                    cell_xml = cell_xml.replacen(&needle, &repl, 1);
                 }
                 data_xml.push_str(&cell_xml);
             }

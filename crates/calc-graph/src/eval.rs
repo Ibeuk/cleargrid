@@ -102,6 +102,157 @@ pub trait EvalContext {
     fn call_function(&self, _name: &str, _args: &[CellValue]) -> Option<CellValue> {
         None
     }
+    /// Resolves an inclusive 3D sheet span `start:end` to sheet indices in workbook order.
+    fn sheet_span(&self, start: &str, end: &str) -> Result<Vec<usize>, CellError> {
+        if parse_a1_ref(start).is_ok() || parse_a1_ref(end).is_ok() {
+            return Err(CellError::Value);
+        }
+        let Some(s_idx) = self.find_sheet(start) else {
+            return Err(CellError::Ref);
+        };
+        let Some(e_idx) = self.find_sheet(end) else {
+            return Err(CellError::Ref);
+        };
+        let (lo, hi) = if s_idx <= e_idx {
+            (s_idx, e_idx)
+        } else {
+            (e_idx, s_idx)
+        };
+        Ok((lo..=hi).collect())
+    }
+    /// Whether the currently evaluated formula originated from an `.xlsx` file.
+    /// In that context unprefixed post-2007 ("future") functions resolve to `#NAME?`
+    /// unless they carry the `_xlfn.` / `_xlws.` prefix, matching Excel's behavior.
+    fn is_xlsx_formula(&self) -> bool {
+        false
+    }
+}
+
+/// Strips any leading repeated `_xlfn.` / `_xlws.` prefixes (ASCII case-insensitive).
+/// Returns the base name and whether at least one prefix was present.
+pub fn strip_xlfn_prefixes(name: &str) -> (&str, bool) {
+    let mut s = name;
+    let mut stripped = false;
+    loop {
+        if s.len() >= 6 && s[..6].eq_ignore_ascii_case("_xlfn.") {
+            s = &s[6..];
+            stripped = true;
+        } else if s.len() >= 6 && s[..6].eq_ignore_ascii_case("_xlws.") {
+            s = &s[6..];
+            stripped = true;
+        } else {
+            break;
+        }
+    }
+    (s, stripped)
+}
+
+/// Worksheet functions introduced after the OOXML Excel 2007 baseline that must
+/// be stored with an `_xlfn.` (or `_xlws.`) prefix in `.xlsx` formulas.
+pub fn is_future_function(upper_name: &str) -> bool {
+    matches!(
+        upper_name,
+        "AGGREGATE"
+            | "BETA.DIST"
+            | "BETA.INV"
+            | "BINOM.DIST"
+            | "BINOM.INV"
+            | "BYCOL"
+            | "BYROW"
+            | "CHISQ.DIST"
+            | "CHISQ.DIST.RT"
+            | "CHISQ.INV"
+            | "CHISQ.INV.RT"
+            | "CHISQ.TEST"
+            | "CONCAT"
+            | "CONFIDENCE.NORM"
+            | "CONFIDENCE.T"
+            | "COVARIANCE.P"
+            | "COVARIANCE.S"
+            | "DAYS"
+            | "EXPON.DIST"
+            | "F.DIST"
+            | "F.DIST.RT"
+            | "F.INV"
+            | "F.INV.RT"
+            | "F.TEST"
+            | "FILTER"
+            | "FLOOR.PRECISE"
+            | "CEILING.PRECISE"
+            | "FORECAST.ETS"
+            | "GAMMA.DIST"
+            | "GAMMA.INV"
+            | "GAUSS"
+            | "GROUPBY"
+            | "HYPGEOM.DIST"
+            | "IFNA"
+            | "IFS"
+            | "ISOWEEKNUM"
+            | "LAMBDA"
+            | "LET"
+            | "LOGNORM.DIST"
+            | "LOGNORM.INV"
+            | "MAKEARRAY"
+            | "MAP"
+            | "MAXIFS"
+            | "MINIFS"
+            | "MODE.MULT"
+            | "MODE.SNGL"
+            | "NEGBINOM.DIST"
+            | "NETWORKDAYS.INTL"
+            | "NORM.DIST"
+            | "NORM.INV"
+            | "NORM.S.DIST"
+            | "NORM.S.INV"
+            | "PERCENTILE.EXC"
+            | "PERCENTILE.INC"
+            | "PERCENTRANK.EXC"
+            | "PERCENTRANK.INC"
+            | "PERMUTATIONA"
+            | "PHI"
+            | "PIVOTBY"
+            | "POISSON.DIST"
+            | "QUARTILE.EXC"
+            | "QUARTILE.INC"
+            | "RANDARRAY"
+            | "RANK.AVG"
+            | "RANK.EQ"
+            | "REDUCE"
+            | "SCAN"
+            | "SEQUENCE"
+            | "SORT"
+            | "SORTBY"
+            | "STDEV.P"
+            | "STDEV.S"
+            | "SWITCH"
+            | "T.DIST"
+            | "T.DIST.2T"
+            | "T.DIST.RT"
+            | "T.INV"
+            | "T.INV.2T"
+            | "T.TEST"
+            | "TAKE"
+            | "DROP"
+            | "TEXTBEFORE"
+            | "TEXTAFTER"
+            | "TEXTJOIN"
+            | "TEXTSPLIT"
+            | "TOCOL"
+            | "TOROW"
+            | "UNICHAR"
+            | "UNICODE"
+            | "UNIQUE"
+            | "VAR.P"
+            | "VAR.S"
+            | "VSTACK"
+            | "HSTACK"
+            | "WEIBULL.DIST"
+            | "WORKDAY.INTL"
+            | "XLOOKUP"
+            | "XMATCH"
+            | "XOR"
+            | "Z.TEST"
+    )
 }
 
 struct StandaloneCtx;
@@ -134,19 +285,34 @@ pub fn eval_expr(expr: &Expr, ctx: &dyn EvalContext) -> CellValue {
         Expr::Bool(b) => CellValue::Bool(*b),
         Expr::Error(e) => CellValue::Error(*e),
         Expr::Missing => CellValue::Empty,
-        Expr::CellRef { sheet, cell } => {
-            let target_sheet = match sheet {
-                None => ctx.active_sheet(),
-                Some(SheetPrefix::Single(name)) => match ctx.find_sheet(name) {
-                    Some(idx) => idx,
-                    None => return CellValue::Error(CellError::Ref),
-                },
-                Some(SheetPrefix::Range3D { .. }) => {
-                    return CellValue::Error(CellError::Value);
+        Expr::CellRef { sheet, cell } => match sheet {
+            Some(SheetPrefix::Range3D { start, end }) => match ctx.sheet_span(start, end) {
+                Ok(sheets) => {
+                    let mut values = Vec::with_capacity(sheets.len());
+                    for sh in sheets {
+                        values.push(ctx.get_cell(sh, cell.coord));
+                    }
+                    if values.is_empty() {
+                        CellValue::Error(CellError::Value)
+                    } else {
+                        CellValue::array(1, values.len(), values)
+                            .unwrap_or(CellValue::Error(CellError::Value))
+                    }
                 }
-            };
-            ctx.get_cell(target_sheet, cell.coord)
-        }
+                Err(e) => CellValue::Error(e),
+            },
+            other => {
+                let target_sheet = match other {
+                    None => ctx.active_sheet(),
+                    Some(SheetPrefix::Single(name)) => match ctx.find_sheet(name) {
+                        Some(idx) => idx,
+                        None => return CellValue::Error(CellError::Ref),
+                    },
+                    Some(SheetPrefix::Range3D { .. }) => unreachable!(),
+                };
+                ctx.get_cell(target_sheet, cell.coord)
+            }
+        },
         Expr::Name { sheet, name } => {
             let target_sheet = match sheet {
                 None => ctx.active_sheet(),
@@ -204,26 +370,36 @@ pub fn eval_expr(expr: &Expr, ctx: &dyn EvalContext) -> CellValue {
             if matches!(op, BinaryOp::Range | BinaryOp::Intersect | BinaryOp::Union) {
                 return CellValue::Error(CellError::Value);
             }
-            let lv = eval_expr(left, ctx);
-            if let CellValue::Error(e) = lv {
-                return CellValue::Error(e);
-            }
-            let rv = eval_expr(right, ctx);
-            if let CellValue::Error(e) = rv {
-                return CellValue::Error(e);
-            }
+            let lv = eval_arg_expr(left, ctx);
+            let rv = eval_arg_expr(right, ctx);
             eval_binary(*op, &lv, &rv)
         }
         Expr::FuncCall { name, args } => {
-            let upper = name.to_ascii_uppercase();
+            let (base, had_prefix) = strip_xlfn_prefixes(name);
+            let upper = base.to_ascii_uppercase();
+            if !had_prefix && ctx.is_xlsx_formula() && is_future_function(&upper) {
+                return CellValue::Error(CellError::Name);
+            }
             if let Some(v) = eval_ref_context_fn(&upper, args, ctx) {
                 return v;
             }
+            // Excel coerces numeric text/booleans passed directly to aggregation
+            // functions and rejects non-numeric text literals with #VALUE!.
+            let sum_like = matches!(upper.as_str(), "SUM" | "PRODUCT");
             let mut evaluated = Vec::with_capacity(args.len());
             for a in args {
-                evaluated.push(eval_arg_expr(a, ctx));
+                let mut v = eval_arg_expr(a, ctx);
+                if sum_like {
+                    if let Expr::Text(s) = a {
+                        match s.trim().parse::<f64>() {
+                            Ok(n) if n.is_finite() => v = CellValue::Number(n),
+                            _ => return CellValue::Error(CellError::Value),
+                        }
+                    }
+                }
+                evaluated.push(v);
             }
-            ctx.call_function(name, &evaluated)
+            ctx.call_function(&upper, &evaluated)
                 .unwrap_or(CellValue::Error(CellError::Name))
         }
     }
@@ -285,7 +461,10 @@ fn resolve_sheet_prefix(sheet: &Option<SheetPrefix>, ctx: &dyn EvalContext) -> R
     match sheet {
         None => Ok(ctx.active_sheet()),
         Some(SheetPrefix::Single(name)) => ctx.find_sheet(name).ok_or(CellError::Ref),
-        Some(SheetPrefix::Range3D { .. }) => Err(CellError::Value),
+        Some(SheetPrefix::Range3D { start, end }) => {
+            let span = ctx.sheet_span(start, end)?;
+            span.first().copied().ok_or(CellError::Ref)
+        }
     }
 }
 

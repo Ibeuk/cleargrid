@@ -266,19 +266,56 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>, String> {
             }
             b'$' | b'A'..=b'Z' | b'a'..=b'z' | b'_' | b'\\' => {
                 let start = i;
-                i += 1;
                 while i < bytes.len() {
-                    let c = bytes[i];
-                    if c.is_ascii_alphanumeric() || c == b'_' || c == b'.' || c == b'\\' || c == b'$'
-                    {
-                        i += 1;
+                    let ch = match input[i..].chars().next() {
+                        Some(ch) => ch,
+                        None => break,
+                    };
+                    let is_start = i == start;
+                    let allowed = if is_start {
+                        ch == '$' || ch == '_' || ch == '\\' || ch.is_alphabetic()
+                    } else {
+                        ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == '\\' || ch == '$'
+                    };
+                    if allowed {
+                        i += ch.len_utf8();
                     } else {
                         break;
                     }
                 }
                 TokenKind::Ident(input[start..i].to_owned())
             }
-            _ => return Err(format!("unexpected character: '{}'", input[i..].chars().next().unwrap_or('?'))),
+            _ => {
+                let ch = match input[i..].chars().next() {
+                    Some(ch) => ch,
+                    None => break,
+                };
+                if ch.is_alphabetic() {
+                    let start = i;
+                    while i < bytes.len() {
+                        let c = match input[i..].chars().next() {
+                            Some(c) => c,
+                            None => break,
+                        };
+                        let allowed = c.is_alphanumeric()
+                            || c == '_'
+                            || c == '.'
+                            || c == '\\'
+                            || c == '$';
+                        if allowed {
+                            i += c.len_utf8();
+                        } else {
+                            break;
+                        }
+                    }
+                    TokenKind::Ident(input[start..i].to_owned())
+                } else {
+                    return Err(format!(
+                        "unexpected character: '{}'",
+                        input[i..].chars().next().unwrap_or('?')
+                    ));
+                }
+            }
         };
 
         tokens.push(Token {
