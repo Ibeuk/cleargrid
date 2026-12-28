@@ -916,4 +916,49 @@ mod tests {
         assert_eq!(format_number_value(42.0, "text", ""), "42");
         assert_eq!(format_number_value(45658.0, "long_date", ""), "Wednesday, January 1, 2025");
     }
+
+    #[test]
+    fn chart_range_preserves_headers_and_categories_on_xlsx_import() {
+        use engine_core::{parse_a1_ref, CellValue, DateSystem};
+        use xlsx_io::{
+            PackageKind, SheetChartSpec, SheetModel, WorkbookPackage,
+        };
+
+        let mut sh = SheetModel::new("Summary");
+        sh.set_cell(parse_a1_ref("A6").unwrap().coord, CellValue::Text("Line".into()), None);
+        sh.set_cell(parse_a1_ref("B6").unwrap().coord, CellValue::Text("Q1 Actual".into()), None);
+        sh.set_cell(parse_a1_ref("C6").unwrap().coord, CellValue::Text("Q2 Actual".into()), None);
+        sh.set_cell(parse_a1_ref("A7").unwrap().coord, CellValue::Text("Core NA".into()), None);
+        sh.set_cell(parse_a1_ref("B7").unwrap().coord, CellValue::Number(100.0), None);
+        sh.set_cell(parse_a1_ref("C7").unwrap().coord, CellValue::Number(120.0), None);
+        sh.set_cell(parse_a1_ref("A8").unwrap().coord, CellValue::Text("Core EU".into()), None);
+        sh.set_cell(parse_a1_ref("B8").unwrap().coord, CellValue::Number(80.0), None);
+        sh.set_cell(parse_a1_ref("C8").unwrap().coord, CellValue::Number(95.0), None);
+        // SheetChartSpec stores 1-based Excel coordinates ($A$6:$C$8).
+        sh.charts.push(SheetChartSpec {
+            title: "Quarterly Revenue".into(),
+            chart_type: 0,
+            r0: 6,
+            c0: 1,
+            r1: 8,
+            c1: 3,
+            pos_x: 10.0,
+            pos_y: 200.0,
+            width: 400.0,
+            height: 200.0,
+        });
+
+        let mut pkg = WorkbookPackage::new(PackageKind::Xlsx, DateSystem::Date1900);
+        pkg.sheets.push(sh);
+        let mut st = StudioState::new_demo();
+        st.from_workbook_package(&pkg);
+        st.recalc_all();
+        let snap = st.snapshot();
+        assert_eq!(snap.charts.len(), 1);
+        let ch = &snap.charts[0];
+        assert_eq!(ch.range, "A6:C8");
+        assert_eq!(ch.labels, vec!["Core NA", "Core EU"]);
+        let names: Vec<&str> = ch.series.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["Q1 Actual", "Q2 Actual"]);
+    }
 }

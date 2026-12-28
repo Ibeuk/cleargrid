@@ -666,7 +666,7 @@ html.dark .border-glyph { border-color: #4B5563; }
 .chart-sub { font-size: 10.5px; color: var(--text-muted); }
 .chart-body { flex: 1; padding: 4px 12px 8px 12px; min-height: 0; display: flex; flex-direction: column; cursor: move; }
 .chart-body svg { width: 100%; flex: 1; min-height: 0; display: block; pointer-events: none; }
-.chart-legend { display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 10.5px; color: var(--text-muted); padding-top: 2px; pointer-events: none; }
+.chart-legend { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; font-size: 10.5px; color: var(--text-muted); padding-top: 2px; pointer-events: none; }
 .chart-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; margin-right: 4px; }
 .chart-selection {
   position: absolute; inset: -1px; border: 1px solid #16794f; border-radius: 10px;
