@@ -98,6 +98,7 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           version = sys.argv[2]
           keys = [
+              ("Categories", "Office;Spreadsheet;"),
               ("X-AppImage-Homepage", "https://github.com/kpfkes-dev/cleargrid"),
               ("X-AppImage-Name", "ClearGrid Studio"),
               ("X-AppImage-Version", version),
@@ -165,8 +166,8 @@ jobs:
           echo "=== Embedded .upd_info ==="
           readelf -p .upd_info "$out_path" || true
 
-          echo "=== Root .desktop X-AppImage-* ==="
-          grep '^X-AppImage-' "$workdir/squashfs-root"/*.desktop
+          echo "=== Root .desktop Categories & X-AppImage-* ==="
+          grep -E '^(Categories=|X-AppImage-)' "$workdir/squashfs-root"/*.desktop
 
           echo "filename=$base" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
