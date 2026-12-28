@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong>Early Alpha (v0.2.0-alpha)</strong> | Offline-first, <code>#![forbid(unsafe_code)]</code> Rust spreadsheet built for formula auditing and safe editing.
+  <strong>Early Alpha (v0.3.0-alpha)</strong> | Offline-first, <code>#![forbid(unsafe_code)]</code> Rust spreadsheet built for formula auditing and safe editing.
 </p>
 
 <p align="center">

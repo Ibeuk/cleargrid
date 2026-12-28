@@ -3,7 +3,7 @@
 Progress: **22 workspace crates (`14` core + `3` binaries + `5` unwired Phase 3 prototypes) | `172 passed, 0 failed, 1 ignored` (`83` test targets, `173` `#[test]` attrs) | `505` catalog functions | `591/591` i18n keys (`9/9` locales) | `50/50 MATCH, 0 DIFF` Excel COM parity | `100/100` dirty `.xlsx` open/save/Excel reopen (`92/100` formula parity, `0` panics)**
 
 ## Versioning Policy
-- Current workspace version: **`v0.2.0-alpha`** (`Cargo.toml` + `crates/cleargrid-studio/tauri.conf.json`).
+- Current workspace version: **`v0.3.0-alpha`** (`Cargo.toml` + `crates/cleargrid-studio/tauri.conf.json`).
 - Releases stay on **`v0.x.y-alpha`** (and later `beta`/`rc`) until stable production readiness.
 - Historical tags `v1.0.0`, `v1.0.1`, `v1.1.0`, and `v1.2.0` (2026-12-25) are archived early experiments. They are intentionally preserved as git history and do not represent a stable v1 release.
 
