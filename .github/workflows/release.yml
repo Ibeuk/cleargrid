@@ -16,18 +16,22 @@ jobs:
             target: x86_64-pc-windows-msvc
             cli_bin: cleargrid-cli.exe
             desktop_bin: cleargrid-desktop.exe
+            studio_bin: cleargrid-studio.exe
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             cli_bin: cleargrid-cli
             desktop_bin: cleargrid-desktop
+            studio_bin: cleargrid-studio
           - os: macos-latest
             target: aarch64-apple-darwin
             cli_bin: cleargrid-cli
             desktop_bin: cleargrid-desktop
+            studio_bin: cleargrid-studio
           - os: macos-latest
             target: x86_64-apple-darwin
             cli_bin: cleargrid-cli
             desktop_bin: cleargrid-desktop
+            studio_bin: cleargrid-studio
             cross_compile: true
 
     runs-on: ${{ matrix.os }}
@@ -55,12 +59,12 @@ jobs:
         if: ${{ !matrix.cross_compile }}
         run: cargo test --workspace --locked
       - name: Build release binaries
-        run: cargo build --release --target ${{ matrix.target }} -p cleargrid-cli -p cleargrid-desktop
+        run: cargo build --release --target ${{ matrix.target }} -p cleargrid-cli -p cleargrid-desktop -p cleargrid-studio
       - name: Generate SHA-256 checksums
         shell: bash
         run: |
           cd "target/${{ matrix.target }}/release"
-          sha256sum "${{ matrix.cli_bin }}" "${{ matrix.desktop_bin }}" > "checksums-${{ matrix.target }}.sha256"
+          sha256sum "${{ matrix.cli_bin }}" "${{ matrix.desktop_bin }}" "${{ matrix.studio_bin }}" > "checksums-${{ matrix.target }}.sha256"
           cat "checksums-${{ matrix.target }}.sha256"
       - name: Upload release artifacts
         uses: actions/upload-artifact@v7
@@ -69,4 +73,5 @@ jobs:
           path: |
             target/${{ matrix.target }}/release/${{ matrix.cli_bin }}
             target/${{ matrix.target }}/release/${{ matrix.desktop_bin }}
+            target/${{ matrix.target }}/release/${{ matrix.studio_bin }}
             target/${{ matrix.target }}/release/checksums-${{ matrix.target }}.sha256
